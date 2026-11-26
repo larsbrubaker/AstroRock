@@ -121,8 +121,8 @@ impl Goodies {
             [10, 20, 30, 40, 50, 60, 70, 80]
         };
         for &pool in &[SHIELD, RAPID, HEALTH, GUN1, GUN2, SPREAD, FREEMAN, BOMB] {
-            for i in 0..POOL {
-                Self::hide_with_random_frame(&mut self.pools[pool][i], net_rand);
+            for s in &mut self.pools[pool] {
+                Self::hide_with_random_frame(s, net_rand);
             }
         }
     }
@@ -152,9 +152,8 @@ impl Goodies {
             return;
         };
         let _ = cur;
-        for i in 0..POOL {
-            if !self.pools[pool][i].visible {
-                let s = &mut self.pools[pool][i];
+        for s in &mut self.pools[pool] {
+            if !s.visible {
                 s.visible = true;
                 s.x_pos = x;
                 s.y_pos = y;
@@ -223,13 +222,9 @@ impl Goodies {
             (SPREAD, GoodyKind::Spread),
         ];
         for (pool, kind) in ORDER {
-            for i in 0..POOL {
-                let hit = {
-                    let g = &self.pools[pool][i];
-                    g.visible && g.collide_sprite(&ship.sprite, clip)
-                };
-                if hit {
-                    Self::hide_with_random_frame(&mut self.pools[pool][i], net_rand);
+            for g in &mut self.pools[pool] {
+                if g.visible && g.collide_sprite(&ship.sprite, clip) {
+                    Self::hide_with_random_frame(g, net_rand);
                     Self::get_goody(ship, kind, net_rand, events);
                 }
             }
