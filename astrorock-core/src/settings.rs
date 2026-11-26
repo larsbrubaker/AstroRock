@@ -100,7 +100,10 @@ impl Settings {
 
 /// Stable string form for a bindable key. Single characters are the
 /// character itself; named keys use a `@` prefix so `@Tab` can never
-/// collide with a future layout's literal characters.
+/// collide with a future layout's literal characters. A function key
+/// is stored as `@Other:F5`, its platform name: stored bindings date
+/// from when it arrived as `Key::Other("F5")`, and reading that form
+/// as `Key::F(5)` keeps them working.
 pub fn key_to_string(key: &Key) -> String {
     match key {
         Key::Char(' ') => "@Space".into(),
@@ -119,6 +122,7 @@ pub fn key_to_string(key: &Key) -> String {
         Key::PageDown => "@PageDown".into(),
         Key::Enter => "@Enter".into(),
         Key::Escape => "@Escape".into(),
+        Key::F(n) => format!("@Other:F{n}"),
         Key::Other(s) => format!("@Other:{s}"),
     }
 }
@@ -146,7 +150,9 @@ pub fn string_to_key(s: &str) -> Option<Key> {
                 if name.is_empty() {
                     return None;
                 }
-                Key::Other(name.to_string())
+                // "F1".."F24" are the function keys, which the shells
+                // deliver as `Key::F(n)`.
+                Key::function_key_from_name(name).unwrap_or_else(|| Key::Other(name.to_string()))
             }
         });
     }
@@ -254,9 +260,31 @@ mod tests {
             Key::ArrowUp,
             Key::Tab,
             Key::PageDown,
-            Key::Other("F5".into()),
+            Key::F(5),
+            Key::Other("Control".into()),
         ] {
             assert_eq!(string_to_key(&key_to_string(&key)), Some(key));
         }
+    }
+
+    #[test]
+    fn a_function_key_keeps_its_stored_form() {
+        // F5 used to arrive as `Key::Other("F5")` and was stored as
+        // "@Other:F5"; the shells deliver `Key::F(5)` now. A stored
+        // binding must load as the key that is delivered, and saving
+        // must not change what is stored.
+        assert_eq!(string_to_key("@Other:F5"), Some(Key::F(5)));
+        assert_eq!(key_to_string(&Key::F(5)), "@Other:F5");
+        let s = Settings {
+            key_fire: "@Other:F12".into(),
+            ..Default::default()
+        };
+        assert_eq!(s.bindings().lookup(&Key::F(12)), Some(Binding::Fire));
+        // Only F1..F24 are function keys; any other name stays `Other`.
+        assert_eq!(string_to_key("@Other:F25"), Some(Key::Other("F25".into())));
+        assert_eq!(
+            string_to_key("@Other:Control"),
+            Some(Key::Other("Control".into()))
+        );
     }
 }

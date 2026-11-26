@@ -184,6 +184,7 @@ impl Bindings {
             Key::PageDown => "PGDN".into(),
             Key::Enter => "ENTER".into(),
             Key::Escape => "ESC".into(),
+            Key::F(n) => format!("F{n}"),
             Key::Other(s) => s.to_uppercase(),
         };
         format!("'{name}'")
@@ -256,5 +257,15 @@ mod tests {
         assert!(!Bindings::assignable(&Key::Other("Shift".into())));
         assert!(Bindings::assignable(&Key::Char('q')));
         assert!(Bindings::assignable(&Key::ArrowDown));
+    }
+
+    #[test]
+    fn a_function_key_binds_and_is_named_by_its_cap() {
+        // The shells deliver F5 as `Key::F(5)`.
+        let mut b = Bindings::default();
+        assert!(Bindings::assignable(&Key::F(5)));
+        b.assign(Binding::Bomb, Key::F(5));
+        assert_eq!(b.lookup(&Key::F(5)), Some(Binding::Bomb));
+        assert_eq!(b.key_name(Binding::Bomb), "'F5'");
     }
 }
