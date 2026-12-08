@@ -44,6 +44,7 @@ pub mod radar;
 pub mod rand;
 pub mod rect;
 pub mod rocks;
+pub mod run_report;
 pub mod sequence;
 pub mod settings;
 pub mod shots;
@@ -99,14 +100,31 @@ pub fn build_astrorock_app_with_audio(
     build_astrorock_app_with_platform(_font, audio, None)
 }
 
-/// Build the app with the full platform kit: audio sink plus the
-/// settings store (JSON file on native, localStorage on wasm).
+/// Build the app with an audio sink and a settings store (a JSON
+/// file on native, localStorage on wasm) and no run reporter. This is
+/// the builder the native shell calls.
 pub fn build_astrorock_app_with_platform(
     _font: Arc<Font>,
     audio: Option<Box<dyn audio::AudioSink>>,
     settings: Option<Box<dyn settings::SettingsStore>>,
 ) -> App {
-    let mut app = App::new(Box::new(TitleScreen::new_with_platform(audio, settings)));
+    build_astrorock_app_with_run_reporter(_font, audio, settings, None)
+}
+
+/// Build the app with an audio sink, a settings store and a run
+/// reporter, which hears each finished run's score (the wasm shell
+/// turns it into a DOM event for a host page). `None` reports nowhere.
+pub fn build_astrorock_app_with_run_reporter(
+    _font: Arc<Font>,
+    audio: Option<Box<dyn audio::AudioSink>>,
+    settings: Option<Box<dyn settings::SettingsStore>>,
+    run_reporter: Option<Box<dyn run_report::RunReporter>>,
+) -> App {
+    let mut screen = TitleScreen::new_with_platform(audio, settings);
+    if let Some(reporter) = run_reporter {
+        screen.set_run_reporter(reporter);
+    }
+    let mut app = App::new(Box::new(screen));
     // Held-key tracking needs KeyUp delivery, which only reaches the
     // focused widget — focus the game surface from the first frame.
     app.focus_first();

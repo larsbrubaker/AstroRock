@@ -52,6 +52,11 @@ impl TitleScreen {
         Self::new_with_audio(None)
     }
 
+    /// Hand the game the platform's run reporter (run_report.rs).
+    pub fn set_run_reporter(&mut self, reporter: Box<dyn crate::run_report::RunReporter>) {
+        self.game.set_run_reporter(reporter);
+    }
+
     pub fn new_with_audio(audio: Option<Box<dyn AudioSink>>) -> Self {
         Self::new_with_platform(audio, None)
     }

@@ -36,6 +36,25 @@ wasm-pack build astrorock-wasm --target web --out-dir ../demo/public/pkg --no-ty
 cd demo; bun install; bun run dev
 ```
 
+## Hosting the web build
+
+The web build is a folder of static files with relative URLs, so it
+runs from any path. When a run ends (GAME OVER appears) it tells the
+page the score:
+
+```js
+window.addEventListener('gfg:score', (e) => {
+  // e.detail = { board: 'score', score: 12345 }
+});
+```
+
+Shots still in flight can score under GAME OVER. If the score rose by
+the time the game leaves that screen, a second event carries the
+higher, final score; otherwise there is just the one. A page that
+keeps the highest score it hears per run has the final one. Where
+nothing listens the events go nowhere. The game makes no network call
+of its own.
+
 ## License
 
 Code is MIT licensed. Game art, sounds, and music are

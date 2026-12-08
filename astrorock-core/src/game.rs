@@ -141,6 +141,8 @@ pub struct Game {
     pub(crate) crt_seed: u32,
     /// The modern `Astro.cfg` (file on native, localStorage on wasm).
     pub(crate) settings_store: Option<Box<dyn SettingsStore>>,
+    /// Tells the platform when a run ends (run_report.rs).
+    pub(crate) run_reports: crate::run_report::RunReports,
     /// Mobile virtual-gamepad buttons currently held (OR'd into the
     /// keyboard state while Playing) — see touch_input.rs.
     pub touch: TouchHeld,
@@ -245,6 +247,7 @@ impl Game {
             last_demo: usize::MAX,
             crt_seed: 1,
             settings_store: None,
+            run_reports: crate::run_report::RunReports::default(),
             touch: TouchHeld::default(),
             tilt_target: None,
             respawn_delay: 0,
@@ -622,9 +625,7 @@ impl Game {
         // only acts while STATE_PLAYING.
         if self.local_player_dead && self.state == Screen::Playing {
             if self.ship.num_ships == 0 {
-                self.world.set_on_screen_rect(self.on_screen());
-                self.game_over_pause = 0;
-                self.state = Screen::GameOver;
+                self.enter_game_over();
             } else if !self.need_add_player {
                 self.need_add_player = true;
                 // Fire-mashing players die holding the button —

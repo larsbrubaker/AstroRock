@@ -1,6 +1,6 @@
 // Browser bootstrap for AstroRock's single Rust/agg-gui app.
 //
-// The Rust wasm module (demo-wgpu's `web_shell`) owns everything
+// The Rust wasm module (the `agg-gui-web-shell` crate) owns everything
 // platform-generic the moment it loads: canvas sizing, the frame loop,
 // pointer / wheel / keyboard input, and DPR tracking. This file only
 // loads the wasm module itself and reports boot failures.

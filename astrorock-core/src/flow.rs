@@ -31,10 +31,24 @@ impl Game {
         self.ship.sprite.visible = true;
     }
 
+    /// `STATE_GAMEOVER` entry — the last ship is gone, or the player
+    /// quit through the confirm page: the GAME OVER overlay goes up
+    /// over the world, which keeps simulating. The run is over, so
+    /// the platform hears the score so far (modern).
+    pub(crate) fn enter_game_over(&mut self) {
+        self.world.set_on_screen_rect(self.on_screen());
+        self.game_over_pause = 0;
+        self.state = Screen::GameOver;
+        self.run_reports.run_over(self.ship.score);
+    }
+
     /// `STATE_GAMEOVER` exit: back to the start screen — through the
-    /// name-entry page when the run made the high-score table.
+    /// name-entry page when the run made the high-score table. Shots
+    /// still in flight may have scored under the overlay; the platform
+    /// hears the final score if it rose (modern).
     pub(crate) fn game_over_to_menu(&mut self) {
         let score = self.ship.score;
+        self.run_reports.left_game_over(score);
         self.level = 0;
         self.reset_level();
         if score > 0 && self.menu.high_score_rank(score).is_some() {
@@ -107,11 +121,7 @@ impl Game {
             MenuAction::ResumeGame => self.state = Screen::Playing,
             // `STATE_REALLYENDGAME` Yes: the GAME OVER overlay plays
             // over the abandoned world, then back to the menu.
-            MenuAction::EndGame => {
-                self.world.set_on_screen_rect(self.on_screen());
-                self.game_over_pause = 0;
-                self.state = Screen::GameOver;
-            }
+            MenuAction::EndGame => self.enter_game_over(),
             MenuAction::Quit => {
                 #[cfg(not(target_arch = "wasm32"))]
                 std::process::exit(0);

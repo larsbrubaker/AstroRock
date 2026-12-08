@@ -6,19 +6,18 @@ default-members = ["astrorock-core", "astrorock-native"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.87"
+rust-version = "1.88"
 authors = ["Lars Brubaker <larsbrubaker@matterhackers.com>"]
 license = "MIT"
 repository = "https://github.com/larsbrubaker/AstroRock"
 
 [workspace.dependencies]
-agg-gui = "0.6.0"
+agg-gui = "0.8.2"
 # Published native shell (winit event loop + wgpu present + input plumbing).
-agg-gui-shell = "0.8.0"
-# The browser shell (`web_shell`: canvas sizing, rAF loop, DOM input) has no
-# published crate yet — astrorock-wasm still takes it from the repo-only
-# demo-wgpu shim, which re-exports agg-gui-wgpu underneath.
-demo-wgpu = { path = "../agg-gui/demo-wgpu", default-features = false }
+agg-gui-shell = "0.10.0"
+# The browser shell (canvas sizing, rAF loop, DOM input). WebGL2 only:
+# leaving the WebGPU backend out keeps the wasm small.
+agg-gui-web-shell = { version = "0.9.0", default-features = false, features = ["webgl"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-time = "1"
@@ -32,6 +31,7 @@ web-time = "1"
 [patch.crates-io]
 agg-gui = { path = "../agg-gui/agg-gui" }
 agg-gui-shell = { path = "../agg-gui/agg-gui-shell" }
+agg-gui-web-shell = { path = "../agg-gui/agg-gui-web-shell" }
 
 # ---------------------------------------------------------------------------
 # Optimize dependencies in debug builds. The agg-rust software rasterizer is

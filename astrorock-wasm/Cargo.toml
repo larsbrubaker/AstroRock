@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 astrorock-core = { path = "../astrorock-core" }
 agg-gui = { workspace = true }
-demo-wgpu = { workspace = true }
+agg-gui-web-shell = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
@@ -25,6 +25,11 @@ web-sys = { version = "0.3", features = [
     "console",
     # Settings store (src/settings.rs)
     "Storage",
+    # The run-ended score event (src/score.rs)
+    "CustomEvent",
+    "CustomEventInit",
+    "Event",
+    "EventTarget",
     # WebAudio sink (src/audio.rs)
     "AudioBuffer",
     "AudioBufferSourceNode",
