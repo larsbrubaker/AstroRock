@@ -14,7 +14,7 @@ repository = "https://github.com/larsbrubaker/AstroRock"
 [workspace.dependencies]
 agg-gui = "0.8.2"
 # Published native shell (winit event loop + wgpu present + input plumbing).
-agg-gui-shell = "0.10.0"
+agg-gui-shell = "0.10.1"
 # The browser shell (canvas sizing, rAF loop, DOM input). WebGL2 only:
 # leaving the WebGPU backend out keeps the wasm small.
 agg-gui-web-shell = { version = "0.9.0", default-features = false, features = ["webgl"] }
