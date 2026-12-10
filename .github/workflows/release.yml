@@ -1,0 +1,35 @@
+# Release builds of AstroRock, through the rust-apps family's shared release workflow in
+# NativeInstaller: a Linux tar.gz, a Windows zip and setup exe, and a macOS universal zip.
+#
+# A tag `v*` (matching the workspace version) builds everything and publishes a GitHub Release.
+# A manual run (workflow_dispatch) only builds the packages and keeps them as workflow artifacts.
+#
+# The graphics and sound effects are compiled into the binary, but the music is streamed from
+# assets/music beside the exe (astrorock-native/src/audio.rs), so the assets folder ships with it.
+#
+# The uninstall GUID identifies AstroRock's install on every PC: it must never change.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: larsbrubaker/NativeInstaller/.github/workflows/rust-app-release.yml@main
+    with:
+      name: AstroRock
+      id: astrorock
+      package: astrorock-native
+      bin: astrorock-native
+      siblings: agg-gui agg-rust tess2-rust
+      ico: assets/icon/astrorock.ico
+      png: assets/icon/astrorock-1024.png
+      uninstall-guid: "{FD606CFC-927C-4200-A4FA-AE1C8C7B5AD9}"
+      assets: assets
+      linux-packages: libasound2-dev libudev-dev
+      macos-category: public.app-category.arcade-games
