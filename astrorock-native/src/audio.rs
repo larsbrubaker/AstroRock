@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use astrorock_core::audio::{AudioSink, LoopKind, SfxId, MUSIC_TRACKS};
 use rodio::source::{Buffered, Source};
@@ -120,18 +120,32 @@ impl RodioAudio {
         SFX_VOLUME * self.master
     }
 
-    /// `assets/music/` relative to the cwd (cargo run / cargo dev) or
-    /// to the exe (`target/debug` layout, or shipped next to assets).
     fn probe_music_dir() -> Option<PathBuf> {
-        let mut candidates = vec![PathBuf::from("assets/music")];
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                candidates.push(dir.join("assets/music"));
-                candidates.push(dir.join("../../assets/music"));
-            }
-        }
-        candidates.into_iter().find(|p| p.is_dir())
+        let exe = std::env::current_exe().ok();
+        find_music_dir(exe.as_deref().and_then(Path::parent))
     }
+}
+
+/// Where `assets/music/` may be, in probe order: relative to the cwd
+/// (cargo run / cargo dev), then to the exe's folder (shipped next to
+/// assets on Windows/Linux, the `target/debug` layout, or a macOS
+/// bundle's Resources).
+fn music_dir_candidates(exe_dir: Option<&Path>) -> Vec<PathBuf> {
+    let mut candidates = vec![PathBuf::from("assets/music")];
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("assets/music"));
+        candidates.push(dir.join("../../assets/music"));
+        // macOS .app: the exe is in Contents/MacOS, the bundled assets
+        // in Contents/Resources.
+        candidates.push(dir.join("../Resources/assets/music"));
+    }
+    candidates
+}
+
+fn find_music_dir(exe_dir: Option<&Path>) -> Option<PathBuf> {
+    music_dir_candidates(exe_dir)
+        .into_iter()
+        .find(|p| p.is_dir())
 }
 
 impl AudioSink for RodioAudio {
@@ -293,5 +307,52 @@ impl AudioSink for RodioAudio {
             // tempo together — the record-slowdown gag.
             sink.set_speed(rate);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_bundle_probes_contents_resources() {
+        let exe_dir = Path::new("X.app/Contents/MacOS");
+        let wanted = Path::new("X.app/Contents/Resources/assets/music");
+        let found = music_dir_candidates(Some(exe_dir))
+            .iter()
+            .any(|c| normalize(c) == wanted);
+        assert!(found, "no candidate reaches {}", wanted.display());
+    }
+
+    #[test]
+    fn finds_music_in_a_macos_bundle_on_disk() {
+        let root = std::env::temp_dir().join(format!("astrorock-bundle-{}", std::process::id()));
+        let exe_dir = root.join("X.app/Contents/MacOS");
+        let music = root.join("X.app/Contents/Resources/assets/music");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::create_dir_all(&music).unwrap();
+        // Only the exe-relative candidates: the cwd one may exist too
+        // (run from the workspace root) and would rightly win the probe.
+        let found = music_dir_candidates(Some(&exe_dir))
+            .into_iter()
+            .filter(|c| c.starts_with(&root))
+            .find(|c| c.is_dir());
+        let _ = std::fs::remove_dir_all(&root);
+        let found = found.expect("music dir not found in the bundle layout");
+        assert_eq!(normalize(&found), normalize(&music));
+    }
+
+    /// Fold `..` lexically so candidates compare without touching disk.
+    fn normalize(path: &Path) -> PathBuf {
+        let mut out = PathBuf::new();
+        for part in path.components() {
+            match part {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                other => out.push(other),
+            }
+        }
+        out
     }
 }
