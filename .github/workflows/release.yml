@@ -30,6 +30,12 @@ jobs:
       ico: assets/icon/astrorock.ico
       png: assets/icon/astrorock-1024.png
       uninstall-guid: "{FD606CFC-927C-4200-A4FA-AE1C8C7B5AD9}"
+      # The bundled fonts' licenses (SIL OFL 1.1) ship beside the app with the README and LICENSE.
+      files: >-
+        README.md
+        LICENSE
+        astrorock-core/assets/CascadiaCode-LICENSE-OFL.txt
+        astrorock-core/assets/FontAwesome-LICENSE-OFL.txt
       assets: assets
       linux-packages: libasound2-dev libudev-dev
       macos-category: public.app-category.arcade-games
