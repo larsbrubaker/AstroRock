@@ -39,3 +39,7 @@ jobs:
       assets: assets
       linux-packages: libasound2-dev libudev-dev
       macos-category: public.app-category.arcade-games
+    # The app's CrashReporter ingest key: compiled into the release build, and used to upload
+    # its symbols. Without it the release still builds, but never sends crash reports.
+    secrets:
+      CRASH_REPORTER_KEY: ${{ secrets.CRASH_REPORTER_KEY }}

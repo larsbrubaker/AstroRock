@@ -120,11 +120,33 @@ pub fn build_astrorock_app_with_run_reporter(
     settings: Option<Box<dyn settings::SettingsStore>>,
     run_reporter: Option<Box<dyn run_report::RunReporter>>,
 ) -> App {
+    build_astrorock_app_with_overlays(_font, audio, settings, run_reporter, Vec::new())
+}
+
+/// [`build_astrorock_app_with_run_reporter`] with `overlays` stacked above
+/// the game: sheets a shell owns, such as the native shell's crash-report
+/// prompt (the crash reporter is native-only, so the core does not depend
+/// on it).
+pub fn build_astrorock_app_with_overlays(
+    _font: Arc<Font>,
+    audio: Option<Box<dyn audio::AudioSink>>,
+    settings: Option<Box<dyn settings::SettingsStore>>,
+    run_reporter: Option<Box<dyn run_report::RunReporter>>,
+    overlays: Vec<Box<dyn agg_gui::Widget>>,
+) -> App {
     let mut screen = TitleScreen::new_with_platform(audio, settings);
     if let Some(reporter) = run_reporter {
         screen.set_run_reporter(reporter);
     }
-    let mut app = App::new(Box::new(screen));
+    let mut root: Box<dyn agg_gui::Widget> = Box::new(screen);
+    if !overlays.is_empty() {
+        let mut stack = agg_gui::Stack::new().add(root);
+        for overlay in overlays {
+            stack = stack.add(overlay);
+        }
+        root = Box::new(stack);
+    }
+    let mut app = App::new(root);
     // Held-key tracking needs KeyUp delivery, which only reaches the
     // focused widget — focus the game surface from the first frame.
     app.focus_first();

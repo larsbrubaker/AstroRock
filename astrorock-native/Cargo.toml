@@ -25,3 +25,6 @@ rodio = "0.17"
 # Gamepad polling (XInput/DirectInput/evdev) — feeds agg_gui::gamepad
 # from the shell's per-frame hook.
 gilrs = "0.11"
+# Panic reports to the MatterHackers CrashReporter, with the user's consent; the release
+# workflow compiles the ingest key in (CRASH_REPORTER_KEY), so other builds never send.
+crash-report = { version = "0.1", features = ["agg-gui"] }

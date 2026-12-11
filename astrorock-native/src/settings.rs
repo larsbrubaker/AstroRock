@@ -17,11 +17,15 @@ pub struct FileSettings {
 
 impl FileSettings {
     pub fn new() -> Self {
-        let dir = settings_dir(std::env::consts::OS, |key| std::env::var_os(key));
         Self {
-            path: dir.join("settings.json"),
+            path: default_dir().join("settings.json"),
         }
     }
+}
+
+/// The folder the settings file (and crash reports) live in on this OS.
+pub fn default_dir() -> PathBuf {
+    settings_dir(std::env::consts::OS, |key| std::env::var_os(key))
 }
 
 /// The OS's per-user config folder for `os` (a `std::env::consts::OS`
