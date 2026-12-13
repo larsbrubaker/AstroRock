@@ -18,8 +18,8 @@
   `run_report::RunReporter` seam, handed over at startup like the
   audio sink and the settings store
   (`build_astrorock_app_with_run_reporter`).
-- Builds on agg-gui 0.8.2, agg-gui-shell 0.10.0 and agg-gui-web-shell
-  0.9.0 (were agg-gui 0.6.0 and agg-gui-shell 0.8.0, which the sibling
+- Builds on agg-gui 0.9.0, agg-gui-shell 0.11.0 and agg-gui-web-shell
+  0.10.0 (were agg-gui 0.6.0 and agg-gui-shell 0.8.0, which the sibling
   checkout no longer matched, so its `[patch]` had stopped applying).
   The web shell is now `agg-gui-web-shell` itself rather than the
   deprecated `demo_wgpu::web_shell` wrapper: WebGL2 as before, painting
