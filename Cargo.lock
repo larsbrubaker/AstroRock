@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agg-gui",
  "getrandom 0.2.17",
@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-native"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agg-gui",
  "agg-gui-shell",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-tools"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "agg-gui",
  "agg-gui-web-shell",
