@@ -38,7 +38,7 @@ impl Game {
     /// Traditional's own table. The platform hears nothing about the run:
     /// its board holds scores from the 1997 rules, and these are on
     /// another scale.
-    fn end_traditional(&mut self) {
+    pub(crate) fn end_traditional(&mut self) {
         let score = self.traditional.take().map_or(0, |run| run.score);
         self.menu.score_table = ScoreTable::Traditional;
         if score > 0 && self.menu.high_score_rank(score).is_some() {

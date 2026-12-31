@@ -99,6 +99,8 @@ impl Game {
         self.reset_level();
         self.menu.show_main();
         self.state = Screen::Menu;
+        // Not the pilot's keys any more.
+        self.keys_from_player();
     }
 
     pub(crate) fn handle_menu_action(&mut self, action: MenuAction) {
@@ -111,15 +113,14 @@ impl Game {
                 self.state = Screen::Traditional;
             }
             MenuAction::ResumeGame => self.state = Screen::Playing,
-            // `STATE_REALLYENDGAME` Yes: the GAME OVER overlay plays
-            // over the abandoned world, then back to the menu.
-            MenuAction::EndGame => match &mut self.traditional {
-                Some(run) => {
-                    run.give_up();
-                    self.state = Screen::Traditional;
-                }
-                None => self.enter_game_over(),
-            },
+            // `STATE_REALLYENDGAME` Yes. The original showed GAME OVER
+            // over the abandoned world for up to 20 seconds first; whoever
+            // asked to leave goes straight to the menu (modern).
+            MenuAction::EndGame if self.traditional.is_some() => self.end_traditional(),
+            MenuAction::EndGame => {
+                self.enter_game_over();
+                self.game_over_to_menu();
+            }
             MenuAction::Quit => {
                 #[cfg(not(target_arch = "wasm32"))]
                 std::process::exit(0);
@@ -386,22 +387,17 @@ mod tests {
     }
 
     #[test]
-    fn esc_quit_confirm_abandons_the_game_through_game_over() {
+    fn esc_quit_confirm_goes_straight_to_the_start_screen() {
         let mut g = Game::new(None);
-        let now = start_and_spawn(&mut g);
+        start_and_spawn(&mut g);
 
         // Esc mid-game: frozen into the options page.
         g.set_key(&Key::Escape, true);
         assert!(g.state == Screen::Menu && g.menu.from_game);
         g.set_key(&Key::Escape, false);
 
-        // Quit -> confirm -> Yes: the GAME OVER overlay plays out.
+        // Quit -> confirm -> Yes: the start screen, reset clean.
         g.handle_menu_action(crate::menu::MenuAction::EndGame);
-        assert!(g.state == Screen::GameOver);
-
-        // Enter leaves GAME OVER for the start screen, reset clean.
-        g.set_key(&Key::Enter, true);
-        step(&mut g, now, 1);
         assert!(g.state == Screen::Menu);
         assert!(!g.menu.from_game, "back on the main page");
         assert!(g.menu.enter_starts(), "Enter can start a fresh game");

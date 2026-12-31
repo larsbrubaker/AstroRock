@@ -10,6 +10,7 @@ use crate::frame::{BlitMode, Frame};
 use crate::game::{Game, Screen};
 use crate::radar;
 use crate::rect::Rect;
+use crate::traditional::Traditional;
 
 impl Game {
     /// Draw the whole radar pass (`RadarDrawOn`s + `RadarDraw`).
@@ -41,6 +42,13 @@ impl Game {
         );
     }
 
+    /// The Traditional run being shown: it paints what moves by itself.
+    pub(crate) fn traditional_on_screen(&self) -> Option<&Traditional> {
+        self.traditional
+            .as_ref()
+            .filter(|_| self.state == Screen::Traditional)
+    }
+
     /// Compose one frame into the indexed back buffer (`DrawFrame`).
     pub fn compose(&mut self) {
         // The start screen replaces the whole 640x480 (own palette).
@@ -49,9 +57,11 @@ impl Game {
             return;
         }
 
-        if let (Screen::Traditional, Some(run)) = (self.state, &self.traditional) {
-            run.draw(&mut self.screen);
-            return;
+        if self.state == Screen::Traditional {
+            if let Some(run) = &self.traditional {
+                run.draw(&mut self.screen);
+                return;
+            }
         }
 
         let iris = self.state == Screen::Intermission && self.inter.close_level > 0;

@@ -1,4 +1,4 @@
-//! The flying saucer, played by the Hunter-Killer's art. A big one is
+//! The flying saucer, played by a gloop. A big one is
 //! worth 200 and shoots anywhere; a small one is worth 1,000 and aims,
 //! better as the score climbs. It crosses the screen once, changing height
 //! as it goes, and leaves on the far side if nobody shoots it down.
@@ -25,7 +25,7 @@ const SAUCER_SHOT_SPEED: f32 = 9.0;
 
 pub(crate) struct Saucer {
     pub sprite: Sprite,
-    small: bool,
+    pub(super) small: bool,
     /// How far it still has to fly before it is across.
     left_to_go: f32,
     reload: u32,

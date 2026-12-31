@@ -35,8 +35,9 @@ pub const REMAPPABLE: [Binding; 6] = [
     Binding::Shield,
 ];
 
-/// Held-key state, updated from KeyDown/KeyUp deliveries.
-#[derive(Default, Clone, Copy)]
+/// The ship's controls this beat: from the player's [`HeldKeys`], or from
+/// whoever flies a demo.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeysHeld {
     pub left: bool,
     pub right: bool,
@@ -44,6 +45,63 @@ pub struct KeysHeld {
     pub shield: bool,
     pub fire: bool,
     pub bomb: bool,
+}
+
+/// The keys the player has down, with what each did when it was pressed.
+///
+/// A release can go missing or arrive as another key, and a ship that
+/// turns or burns by itself is worse than one that has to be told again.
+/// So whenever it is unclear what was let go, everything is.
+#[derive(Default)]
+pub struct HeldKeys {
+    down: Vec<(Key, Option<Binding>)>,
+}
+
+impl HeldKeys {
+    pub fn press(&mut self, key: &Key, binding: Option<Binding>) {
+        if !self.down.iter().any(|(k, _)| key_matches(k, key)) {
+            self.down.push((key.clone(), binding));
+        }
+    }
+
+    pub fn release(&mut self, key: &Key, binding: Option<Binding>) {
+        // macOS never reports a key let go while Command is down.
+        let command = matches!(key, Key::Other(name) if name == "Meta" || name == "Super");
+        // Shift or Option can change a key's character while it is down:
+        // pressed as `/`, released as `?`.
+        let found = self
+            .down
+            .iter()
+            .position(|(k, _)| key_matches(k, key))
+            .or_else(|| {
+                self.down
+                    .iter()
+                    .position(|(_, b)| b.is_some() && *b == binding)
+            });
+        match found {
+            Some(i) if !command => {
+                self.down.remove(i);
+            }
+            _ => self.down.clear(),
+        }
+    }
+
+    pub fn release_all(&mut self) {
+        self.down.clear();
+    }
+
+    /// What the held keys ask of the ship.
+    pub fn actions(&self) -> KeysHeld {
+        let held = |action| self.down.iter().any(|(_, b)| *b == Some(action));
+        KeysHeld {
+            left: held(Binding::Left),
+            right: held(Binding::Right),
+            thrust: held(Binding::Thrust),
+            shield: held(Binding::Shield),
+            fire: held(Binding::Fire),
+            bomb: held(Binding::Bomb),
+        }
+    }
 }
 
 /// The classic alternates — active unless their key is claimed as a

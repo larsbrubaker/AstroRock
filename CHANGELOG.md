@@ -9,6 +9,16 @@
   saucer. The shield key is hyperspace. It keeps its own high scores,
   next to the others on the High Scores page, and does not report to a
   hosting page's scoreboard. AstroRock itself plays as before.
+  Its saucers are gloops, and everything that moves is drawn at its exact
+  position on every frame of the display, not at whole pixels 30 times a
+  second.
+- A key no longer stays down by itself. What a demo's pilot was holding
+  carried over into the next game, and a release was lost when the window
+  lost the keyboard, when Shift or Option changed the key's character
+  while it was down, and on a Mac when Command was down. When it is
+  unclear what was let go, every key is.
+- Quitting a game goes straight to the start screen (or to the name page,
+  for a high score) instead of showing GAME OVER for up to 20 seconds.
 - When a rock splits, the pieces keep the velocity of the rock they came
   from and each adds a push of its own. They used to start over in a
   random direction, so a piece could fly straight back at the ship.
@@ -22,8 +32,8 @@
   The old recordings were made before the game's physics were finished
   and lost the ship within seconds; they remain as test input.
 - A page that hosts the web build can keep a scoreboard: when a run
-  ends (the last ship lost, or the player quits) and GAME OVER
-  appears, the page gets a DOM event with the run's score, `window`
+  ends (the last ship lost and GAME OVER appears, or the player
+  quits), the page gets a DOM event with the run's score, `window`
   `gfg:score` with `detail: { board: 'score', score }`. A score of 0
   is reported too, and closing the page on the GAME OVER screen loses
   nothing. Shots still in flight can score under GAME OVER: if the

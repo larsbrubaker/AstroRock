@@ -33,6 +33,8 @@ mod game_audio;
 pub mod gloops;
 pub mod goodies;
 pub mod heartbeat;
+#[cfg(test)]
+mod held_keys_tests;
 pub mod hks;
 pub mod input;
 pub mod intermission;

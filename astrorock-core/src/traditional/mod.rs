@@ -19,6 +19,7 @@
 mod draw;
 mod flow;
 mod saucer;
+mod smooth;
 
 use std::rc::Rc;
 
@@ -174,8 +175,8 @@ impl Traditional {
             ],
             shot: sequence::shot01().half_size(),
             saucer_shot: sequence::shothk().half_size(),
-            big_saucer: sequence::hk(),
-            small_saucer: sequence::hk().half_size(),
+            big_saucer: sequence::gloop(),
+            small_saucer: sequence::gloop().half_size(),
         };
         let drawing = draw::Drawing::new(&mut rand);
 
@@ -240,13 +241,6 @@ impl Traditional {
             }
             _ => false,
         }
-    }
-
-    /// The player quit through the confirm page.
-    pub fn give_up(&mut self) {
-        self.ship.visible = false;
-        self.thrusting = false;
-        self.state = ShipState::GameOver(0);
     }
 
     // --- The ship -------------------------------------------------------

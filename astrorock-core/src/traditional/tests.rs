@@ -1,3 +1,4 @@
+use super::smooth::Look;
 use super::*;
 
 fn game() -> (Traditional, Events) {
@@ -51,15 +52,30 @@ fn a_sprite_over_the_edge_shows_on_both_sides() {
     let (mut g, _) = alone();
     g.beats = HINT;
     g.add_rock(RockSize::Big, (0.0, 240.0), (1.0, 0.0));
-    let mut screen = Frame::new(SCREEN_W, SCREEN_H);
-    g.draw(&mut screen);
-    let lit = |xs: std::ops::Range<i32>| {
-        xs.flat_map(|x| (210..270).map(move |y| (x, y)))
-            .filter(|&(x, y)| screen.get(x, y) != 0)
-            .count()
-    };
-    assert!(lit(0..30) > 300 && lit(610..640) > 300);
+    let rocks: Vec<f64> = g
+        .placed(0.0)
+        .iter()
+        .filter(|p| p.look == Look::Plain)
+        .map(|p| p.left)
+        .collect();
+    assert_eq!(rocks.len(), 2, "{rocks:?}");
+    assert_eq!((rocks[0] - rocks[1]).abs(), SCREEN_W as f64);
 }
+
+#[test]
+fn what_moves_is_drawn_between_pixels_and_between_beats() {
+    let (mut g, mut ev) = alone();
+    g.ship.x_pos = 300.25;
+    g.ship.x_delta = 3.0;
+    let left = |g: &Traditional, ahead| g.placed(ahead)[0].left;
+    let start = left(&g, 0.0);
+    assert_eq!(left(&g, 0.5) - start, 1.5);
+    let end = left(&g, 1.0);
+    // The next beat takes over from there: all it adds is the drag.
+    step(&mut g, &mut ev, 1);
+    assert!((left(&g, 0.0) - end).abs() < 0.05);
+}
+
 const HINT: u32 = 10_000;
 
 #[test]
@@ -266,12 +282,10 @@ mod in_the_game {
         g.handle_menu_action(MenuAction::ResumeGame);
         assert!(g.state == Screen::Traditional);
 
+        // Ending it leaves at once, through the name page for a good score.
         g.traditional.as_mut().unwrap().score = 500;
+        g.set_key(&Key::Escape, true);
         g.handle_menu_action(MenuAction::EndGame);
-        assert!(g.state == Screen::Traditional && g.traditional.as_ref().unwrap().over());
-        step(&mut g, &mut now, 40);
-        g.set_key(&Key::Enter, true);
-        step(&mut g, &mut now, 2);
         assert!(g.state == Screen::Menu && g.menu.page == Page::NewHighScore);
         g.menu.commit_high_score();
         assert_eq!(g.menu.traditional_scores[0].1, 500);
@@ -282,6 +296,28 @@ mod in_the_game {
         g.set_key(&Key::Escape, true);
         g.handle_menu_action(MenuAction::ResumeGame);
         assert!(g.state == Screen::Playing);
+    }
+
+    #[test]
+    fn end_game_goes_straight_to_the_main_menu() {
+        let mut g = Game::new(None);
+        g.handle_menu_action(MenuAction::StartTraditional);
+        g.set_key(&Key::Escape, true);
+        g.handle_menu_action(MenuAction::EndGame);
+        assert!(g.state == Screen::Menu && g.menu.page == Page::Main);
+        assert!(!g.menu.from_game);
+    }
+
+    #[test]
+    fn escape_leaves_game_over_instead_of_opening_the_options() {
+        let mut g = Game::new(None);
+        let mut now = 0;
+        g.handle_menu_action(MenuAction::StartTraditional);
+        g.traditional.as_mut().unwrap().state = super::ShipState::GameOver(0);
+        step(&mut g, &mut now, 40);
+        g.set_key(&Key::Escape, true);
+        step(&mut g, &mut now, 2);
+        assert!(g.state == Screen::Menu && !g.menu.from_game);
     }
 
     #[test]
