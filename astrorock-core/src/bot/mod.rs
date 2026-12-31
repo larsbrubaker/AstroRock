@@ -2,20 +2,27 @@
 //!
 //! It plays by the player's rules: it reads the field and answers with the
 //! same six keys a person holds, once per 30 Hz beat. Nothing about the
-//! game bends for it, and it draws no random numbers, so a demo differs
-//! from the last one only because the world it was dropped into did.
+//! game bends for it, and its own small irregularities come from its own
+//! random numbers, never the game's.
 //!
-//! Every beat it tries a handful of flight plans (turn to a heading, then
-//! burn for a while) against where everything is going to be over the next
-//! second, scores each one, and flies the first beat of the best. It fires
-//! when a shot leaving now would hit something, leading the target, and
-//! raises the shield only for a hit it can no longer fly out of.
+//! It is meant to look like somebody playing, so deciding and pressing
+//! keys are separate. A few times a second (at once if something is about
+//! to hit) it tries a handful of flight plans, a heading and how long to
+//! burn, against where everything will be over the next second, and settles
+//! on the best. In between, its [`Hands`] carry that out the way fingers
+//! do: they hold a key for a whole turn, call close enough good enough, and
+//! tap out shots in bursts. It raises the shield only for a hit it can no
+//! longer fly out of.
+
+mod hands;
 
 use crate::collide::{BIG_COLLIDE_DAMAGE, LIT_COLLIDE_DAMAGE, MED_COLLIDE_DAMAGE};
 use crate::fixed_trig;
 use crate::game::{Game, WORLD_H, WORLD_W};
 use crate::input::KeysHeld;
+use crate::rand::Rand;
 use crate::sprite::Sprite;
+use hands::Hands;
 
 /// Beats a plan looks ahead.
 const HORIZON: usize = 32;
@@ -31,7 +38,7 @@ const BRUSH: f32 = 5.0;
 /// The room it likes to leave around everything.
 const CLEARANCE: f32 = 60.0;
 /// How long the engine burns once the ship points along the plan.
-const BURNS: [usize; 5] = [0, 2, 5, 10, 18];
+const BURNS: [usize; 5] = [0, 4, 7, 12, 18];
 
 const SHOT_SPEED: f32 = 9.0;
 const SHOT_BEATS: usize = 30;
@@ -66,6 +73,8 @@ struct Target {
     enemy: bool,
     /// Shots bounce off it: a closed spikeball.
     closed: bool,
+    /// Which one it is, the same from beat to beat.
+    id: usize,
 }
 
 struct Field {
@@ -87,69 +96,130 @@ struct Outcome {
     first_hit: Option<usize>,
 }
 
-#[derive(Default)]
+/// Beats between decisions when nothing is wrong, plus up to this many.
+const DECIDE: u32 = 7;
+const DECIDE_VARY: u32 = 7;
+/// A hit this close makes it think again at once, though never sooner than
+/// a person could after the last time.
+const STARTLE: usize = 12;
+const REACT: u32 = 4;
+/// A new plan has to be this much better before it drops the one it has.
+const CHANGE_OF_MIND: f32 = 14.0;
+
 pub(crate) struct Bot {
-    heading: i32,
-    fired: bool,
+    rand: Rand,
+    plan: Plan,
+    /// The plan is to face the target, wherever it goes.
+    aiming: bool,
+    /// Beats since the last decision, and until the next.
+    thought: u32,
+    decide: u32,
+    /// The target it is working on.
+    target: Option<usize>,
+    hands: Hands,
     /// Beats before it may throw another razor bomb.
     bomb_wait: u32,
 }
 
 impl Bot {
+    pub fn new(seed: u32) -> Self {
+        let mut rand = Rand::new();
+        rand.seed(seed);
+        Self {
+            rand,
+            plan: Plan {
+                heading: 0,
+                burn: 0,
+            },
+            aiming: false,
+            thought: 0,
+            // A moment to take in where it is.
+            decide: 10,
+            target: None,
+            hands: Hands::default(),
+            bomb_wait: 0,
+        }
+    }
+
     /// The keys to hold for the coming beat.
     pub fn think(&mut self, game: &Game) -> KeysHeld {
         let ship = &game.ship.sprite;
         let field = Field::read(game);
         let frame = ship.cur_frame as i32;
-        let aim = choose_target(&field, ship);
+        let aim = choose_target(&field, ship, self.target);
+        self.target = aim.map(|a| a.id);
 
-        let mut best = Plan {
-            heading: frame,
-            burn: 0,
-        };
-        let mut outcome = fly(&field, game, best, aim);
-        let headings = (0..FRAMES).step_by(2).chain(aim.map(|a| a.heading));
-        for heading in headings {
-            for burn in BURNS {
-                let plan = Plan { heading, burn };
-                let mut result = fly(&field, game, plan, aim);
-                // Changing its mind every beat would look like shaking.
-                if heading != self.heading {
-                    result.cost += 3.0;
-                }
-                if result.cost < outcome.cost {
-                    (best, outcome) = (plan, result);
-                }
+        if let (true, Some(aim)) = (self.aiming, aim) {
+            // Follow the target around, but not every last twitch of it.
+            if turn_beats(self.plan.heading, aim.heading) >= 2 {
+                self.plan.heading = aim.heading;
             }
         }
-        self.heading = best.heading;
+        let mut outcome = fly(&field, game, self.plan, aim);
+        self.thought += 1;
+        self.decide = self.decide.saturating_sub(1);
+        let startled = outcome.first_hit.is_some_and(|beat| beat <= STARTLE);
+        if self.decide == 0 || (startled && self.thought >= REACT) {
+            outcome = self.decide(&field, game, aim, outcome);
+        }
 
-        let turn = turn_toward(frame, best.heading);
-        // The ship turns before it fires, so this is where a shot goes.
-        let muzzle = (frame + turn).rem_euclid(FRAMES);
-        let shot = first_hit_along(&field, ship, muzzle, SHOT_SPEED, SHOT_BEATS);
-        let wants_fire = shot.is_some_and(|t| !t.closed);
-        let fire = wants_fire && (!self.fired || game.ship.num_rapids > 0);
-        self.fired = fire;
+        let near = |heading: i32| {
+            first_hit_along(&field, ship, heading, SHOT_SPEED, SHOT_BEATS)
+                .is_some_and(|t| !t.closed)
+        };
+        // Close enough to try: a person fires a touch early and late.
+        let lined_up = (-1..=1).any(|off| near((frame + off).rem_euclid(FRAMES)));
 
         self.bomb_wait = self.bomb_wait.saturating_sub(1);
         let bomb = game.ship.num_bombs > 0
             && self.bomb_wait == 0
-            && first_hit_along(&field, ship, muzzle, BOMB_SPEED, BOMB_BEATS)
+            && first_hit_along(&field, ship, frame, BOMB_SPEED, BOMB_BEATS)
                 .is_some_and(|t| t.enemy);
         if bomb {
-            self.bomb_wait = 20;
+            self.bomb_wait = 25;
         }
 
+        let turn = self.hands.turn(frame, self.plan.heading, startled);
+        let thrust = self.hands.thrust(
+            &mut self.plan.burn,
+            turn_beats(frame, self.plan.heading) <= 1,
+        );
         KeysHeld {
             left: turn < 0,
             right: turn > 0,
-            thrust: best.burn > 0 && frame == best.heading,
+            thrust,
             // It takes a beat to come up, so call for it a little early.
-            shield: outcome.first_hit.is_some_and(|beat| beat <= 3),
-            fire,
+            shield: self
+                .hands
+                .shield(outcome.first_hit.is_some_and(|beat| beat <= 3)),
+            fire: self
+                .hands
+                .fire(lined_up, game.ship.num_rapids > 0, &mut self.rand),
             bomb,
         }
+    }
+
+    /// Look the field over and settle on a plan. `now` is how the current
+    /// one turns out.
+    fn decide(&mut self, field: &Field, game: &Game, aim: Option<Aim>, now: Outcome) -> Outcome {
+        self.thought = 0;
+        self.decide = DECIDE + self.rand.rand(DECIDE_VARY);
+        let mut best = now;
+        let mut to_beat = best.cost - CHANGE_OF_MIND;
+        let headings = (0..FRAMES).step_by(2).map(|h| (h, false));
+        for (heading, aiming) in headings.chain(aim.map(|a| (a.heading, true))) {
+            for burn in BURNS {
+                let plan = Plan { heading, burn };
+                let result = fly(field, game, plan, aim);
+                if result.cost < to_beat {
+                    to_beat = result.cost;
+                    best = result;
+                    self.plan = plan;
+                    self.aiming = aiming;
+                }
+            }
+        }
+        best
     }
 }
 
@@ -180,7 +250,9 @@ impl Field {
         };
         // How a thing looks to the pilot: a threat, and a target if it can
         // be shot (`target` is whether it is an enemy, and closed).
+        let mut id = 0;
         let mut see = |s: &Sprite, damage: f32, chase: f32, target: Option<(bool, bool)>| {
+            id += 1;
             if !s.visible {
                 return;
             }
@@ -206,6 +278,7 @@ impl Field {
                     hp: s.hp,
                     enemy,
                     closed,
+                    id,
                 });
             }
         };
@@ -285,17 +358,22 @@ struct Aim {
     heading: i32,
     pos: (f32, f32),
     vel: (f32, f32),
+    id: usize,
 }
 
 /// The enemy that is least trouble to get to, or a rock when no enemy is
-/// anywhere near a shot.
-fn choose_target(field: &Field, ship: &Sprite) -> Option<Aim> {
+/// anywhere near a shot. It sticks with `current` unless another is clearly
+/// better.
+fn choose_target(field: &Field, ship: &Sprite, current: Option<usize>) -> Option<Aim> {
     let frame = ship.cur_frame as i32;
     let mut best: Option<(f32, Aim)> = None;
     for t in &field.targets {
         let heading = lead(t, ship);
         let turn = turn_beats(frame, heading) as f32;
         let mut trouble = length(t.pos) + turn * 8.0 + t.hp as f32 * 0.05;
+        if current == Some(t.id) {
+            trouble -= 70.0;
+        }
         if t.closed {
             trouble += 250.0;
         }
@@ -309,6 +387,7 @@ fn choose_target(field: &Field, ship: &Sprite) -> Option<Aim> {
                     heading,
                     pos: t.pos,
                     vel: t.vel,
+                    id: t.id,
                 },
             ));
         }
@@ -380,7 +459,7 @@ fn fly(field: &Field, game: &Game, plan: Plan, aim: Option<Aim>) -> Outcome {
                 near[i] = near[i].max((CLEARANCE - gap) * t.damage * 0.012);
             }
         }
-        if frame == plan.heading && burn > 0 {
+        if burn > 0 && turn_beats(frame, plan.heading) <= 1 {
             let angle = (frame * 360 / FRAMES) as u32;
             vx += fixed_trig::sin_d(angle) * ACCELERATION;
             vy -= fixed_trig::cos_d(angle) * ACCELERATION;
@@ -491,5 +570,4 @@ fn turn_beats(from: i32, to: i32) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "bot_tests.rs"]
 mod tests;

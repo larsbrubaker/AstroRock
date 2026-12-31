@@ -102,6 +102,7 @@ impl Game {
     }
 
     pub(crate) fn handle_menu_action(&mut self, action: MenuAction) {
+        self.menu_fade = 0;
         match action {
             MenuAction::StartGame { level } => self.start_game(level),
             MenuAction::StartTraditional => self.start_traditional(),
@@ -162,7 +163,7 @@ impl Game {
         // `NumBadGuys == 0` -> `SetStateIntermission`. Rocks don't
         // count — leftovers only zero the annihilation bonus.
         if self.enemies_alive() == 0 {
-            let rocks_left = (self.rocks.num_big + self.rocks.num_med + self.rocks.num_lit) as i32;
+            let rocks_left = self.rocks_alive() as i32;
             self.inter.begin(&mut self.stats, rocks_left);
             self.state = Screen::Intermission;
         }

@@ -17,7 +17,7 @@
 //! after a deliberate change to the simulation, and only when that change
 //! explains every line that moved. The recordings desynced from the game
 //! before it shipped (see demo.rs), so most of these pilots die early:
-//! that is expected. The game's own demos are flown by bot.rs instead.
+//! that is expected. The game's own demos are flown by bot/ instead.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;

@@ -51,8 +51,9 @@ Consequences:
 - The 31 recordings from 1996 predate the shipped physics, so even the
   1997 game could not follow them. They are test input only: the
   goldens in `tests/demo_golden.txt` pin OUR simulation. The demos a
-  player sees are flown live by the computer pilot (`bot.rs`), which
-  must draw no random numbers and hold only the player's six keys.
+  player sees are flown live by the computer pilot (`bot/`), which
+  must draw nothing from the game's random numbers and hold only the
+  player's six keys.
 
 **Test-first bug fixing.** 1) Write a failing test that reproduces the
 bug. 2) Fix it. 3) Confirm the test passes. Never commit a bug fix that

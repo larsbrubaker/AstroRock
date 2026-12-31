@@ -2,8 +2,10 @@
 //!
 //! The Demo button plays one of the 31 original demos again: the same
 //! start level, but a fresh world, flown live by the computer pilot
-//! (bot.rs). No two are alike. A demo ends when the ship is lost, when the
-//! level is cleared, or after a minute and a half.
+//! (bot/). No two are alike. A demo plays for half a minute,
+//! then fades to black and the start screen fades in. A lost ship is
+//! replaced, as in a real game; losing all of them ends it early, and so
+//! does running out of things to shoot.
 //!
 //! The recordings themselves (`assets/demos/*.dat`) no longer play in the
 //! game. They were made in June 1996, before the physics were rewritten,
@@ -71,24 +73,29 @@ pub const DEMO_LEVELS: [u32; 31] = [
     24, 23, 42, 33, 32, 31, 0,
 ];
 
-/// The longest a demo runs, in 30 Hz beats.
-const DEMO_BEATS: u32 = 2700;
-/// How long the empty world stays up after the ship is lost (the 1997
-/// playback's `!visible * 30`), and after the last enemy dies.
-const LOST_BEATS: u32 = 30;
-const CLEARED_BEATS: u32 = 60;
+/// How long a demo runs in 30 Hz beats, its fade to black included.
+const DEMO_BEATS: u32 = 900;
+/// The fade to black, and the start screen's fade in after it.
+const FADE_OUT_BEATS: u32 = 36;
+const FADE_IN_BEATS: u32 = 18;
+/// How long the wreck gets before the next ship arrives. It waits longer
+/// if something is in the way, but not forever.
+const RESPAWN_BEATS: u32 = 40;
+const RESPAWN_PATIENCE: u32 = 150;
+/// How long the world stays up once the last ship is lost, or there is
+/// nothing left to shoot.
+const LAST_LOOK_BEATS: u32 = 45;
 /// Worlds to look through for one that does not open with a rock on top
 /// of the ship.
 const SPAWN_TRIES: u32 = 40;
 
 /// A demo in progress.
-#[derive(Default)]
 pub(crate) struct DemoRun {
     pilot: Bot,
-    beats: u32,
-    /// Beats since the ship was lost or the level was cleared.
+    /// Beats left to play, the fade included.
+    left: u32,
+    /// Beats since the ship was lost.
     lost: u32,
-    cleared: u32,
 }
 
 /// The recorded byte -> held keys (`SetInputs` from `KeyFlags`).
@@ -148,7 +155,11 @@ impl Game {
                 break;
             }
         }
-        self.demo_run = Some(DemoRun::default());
+        self.demo_run = Some(DemoRun {
+            pilot: Bot::new(seed),
+            left: DEMO_BEATS,
+            lost: 0,
+        });
         self.state = Screen::Demo;
     }
 
@@ -157,19 +168,45 @@ impl Game {
         let Some(mut run) = self.demo_run.take() else {
             return false;
         };
-        run.beats += 1;
-        if !self.ship.sprite.visible {
-            run.lost += 1;
-        } else {
-            if self.enemies_alive() == 0 {
-                run.cleared += 1;
-            }
+        run.left -= 1;
+        let mut finished = false;
+        if self.ship.sprite.visible {
+            run.lost = 0;
+            finished = self.enemies_alive() == 0 && self.rocks_alive() == 0;
             self.keys = run.pilot.think(self);
+        } else {
+            self.keys = KeysHeld::default();
+            run.lost += 1;
+            if self.ship.num_ships == 0 {
+                finished = true;
+            } else if run.lost > RESPAWN_PATIENCE
+                || (run.lost > RESPAWN_BEATS && bot::spawn_is_fair(self))
+            {
+                self.respawn();
+            }
+        }
+        if finished {
+            run.left = run.left.min(LAST_LOOK_BEATS + FADE_OUT_BEATS);
         }
         self.sim_beat(Self::clip());
-        let over = run.lost > LOST_BEATS || run.cleared > CLEARED_BEATS || run.beats > DEMO_BEATS;
+        let over = run.left == 0;
         self.demo_run = Some(run);
         !over
+    }
+
+    /// How bright to show the screen, 0 to 1: a demo fades to black at its
+    /// end, and the start screen fades in after it.
+    pub fn brightness(&self) -> f32 {
+        match &self.demo_run {
+            Some(run) => (run.left as f32 / FADE_OUT_BEATS as f32).min(1.0),
+            None => 1.0 - self.menu_fade as f32 / FADE_IN_BEATS as f32,
+        }
+    }
+
+    /// The demo ran its course: the start screen fades in.
+    pub(crate) fn demo_finished(&mut self) {
+        self.end_demo();
+        self.menu_fade = FADE_IN_BEATS;
     }
 
     /// One `STATE_PLAYINGDEMO` beat of a recording: refresh the held keys from the
@@ -238,6 +275,11 @@ impl Game {
     pub fn ship_visible(&self) -> bool {
         self.ship.sprite.visible
     }
+    /// The turn (-1, 0, 1), thrust and fire keys held on the last beat.
+    pub fn keys_held(&self) -> (i32, bool, bool) {
+        let turn = self.keys.right as i32 - self.keys.left as i32;
+        (turn, self.keys.thrust, self.keys.fire)
+    }
     pub fn enemies_left(&self) -> u32 {
         self.enemies_alive()
     }
@@ -289,5 +331,78 @@ mod tests {
             b.demo_beat(flags);
         }
         assert_eq!(a.check_play_field(), b.check_play_field());
+    }
+
+    /// Advance the game one beat.
+    fn beat(game: &mut Game, now: &mut u64) {
+        *now += 34;
+        game.advance(*now);
+    }
+
+    #[test]
+    fn a_demo_plays_half_a_minute_then_fades_to_the_menu() {
+        let mut game = Game::new(None);
+        game.start_demo(12, 3);
+        let mut beats = 0;
+        let mut last = 1.0;
+        while game.demo_run_beat() {
+            beats += 1;
+            let brightness = game.brightness();
+            assert!(brightness <= last, "the fade went back up");
+            last = brightness;
+            if beats < DEMO_BEATS - FADE_OUT_BEATS {
+                assert_eq!(brightness, 1.0);
+            }
+        }
+        assert!((890..=900).contains(&beats), "ran {beats} beats");
+        assert!(last < 0.05, "still {last} bright at the end");
+
+        // The start screen comes up out of the black.
+        game.demo_finished();
+        assert!(game.state == Screen::Menu);
+        assert_eq!(game.brightness(), 0.0);
+        let mut now = 0;
+        for _ in 0..FADE_IN_BEATS * 2 {
+            beat(&mut game, &mut now);
+        }
+        assert_eq!(game.brightness(), 1.0);
+    }
+
+    #[test]
+    fn stopping_a_demo_goes_straight_to_a_bright_menu() {
+        let mut game = Game::new(None);
+        game.start_demo(12, 3);
+        for _ in 0..DEMO_BEATS - 10 {
+            game.demo_run_beat();
+        }
+        assert!(game.brightness() < 1.0);
+        game.on_mouse_down(10, 10);
+        assert!(game.state == Screen::Menu);
+        assert_eq!(game.brightness(), 1.0);
+    }
+
+    #[test]
+    fn a_lost_ship_is_replaced_until_there_are_none() {
+        let mut game = Game::new(None);
+        game.start_demo(12, 3);
+        let lose = |game: &mut Game| {
+            game.ship.sprite.visible = false;
+            game.ship.remove_ship();
+            game.local_player_dead = true;
+        };
+        while game.ship.num_ships > 1 {
+            lose(&mut game);
+            for _ in 0..=RESPAWN_PATIENCE {
+                assert!(game.demo_run_beat());
+            }
+            assert!(game.ship_visible(), "no new ship");
+        }
+        lose(&mut game);
+        let mut beats = 0;
+        while game.demo_run_beat() {
+            beats += 1;
+            assert!(!game.ship_visible());
+        }
+        assert!(beats <= LAST_LOOK_BEATS + FADE_OUT_BEATS);
     }
 }

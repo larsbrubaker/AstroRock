@@ -242,9 +242,15 @@ impl Widget for TitleScreen {
         // full request_draw (animation.rs: "animation ticks … must call
         // request_draw").
         agg_gui::animation::request_draw();
-        self.game
-            .current_palette()
-            .frame_to_rgba(self.game.screen(), &mut self.rgba);
+        let brightness = self.game.brightness();
+        let palette = self.game.current_palette();
+        if brightness < 1.0 {
+            palette
+                .dimmed(brightness)
+                .frame_to_rgba(self.game.screen(), &mut self.rgba);
+        } else {
+            palette.frame_to_rgba(self.game.screen(), &mut self.rgba);
+        }
 
         // Window chrome (chrome.rs): backdrop, rail/bar, buttons, and
         // the frame; it returns where the game surface goes.

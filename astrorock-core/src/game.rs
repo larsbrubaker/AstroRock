@@ -138,6 +138,8 @@ pub struct Game {
     pub(crate) demo_run: Option<crate::demo::DemoRun>,
     /// `LastDemo` — don't repeat the same demo back to back.
     pub(crate) last_demo: usize,
+    /// Beats left of the start screen's fade in after a demo.
+    pub(crate) menu_fade: u32,
     /// MSVC `rand()` (never srand'd — seed 1): burns the randomized
     /// LocalRand/NetRand draw counts at `START_ONEPLAYER`.
     pub(crate) crt_seed: u32,
@@ -256,6 +258,7 @@ impl Game {
             menu: Menu::new(),
             demo_run: None,
             last_demo: usize::MAX,
+            menu_fade: 0,
             crt_seed: 1,
             settings_store: None,
             traditional: None,
@@ -310,6 +313,10 @@ impl Game {
             + self.bombers.num_bombers
             + self.spikeballs.num_spikeballs
             + self.fastdeaths.num_fast_deaths
+    }
+
+    pub(crate) fn rocks_alive(&self) -> u32 {
+        self.rocks.num_big + self.rocks.num_med + self.rocks.num_lit
     }
 
     /// `NewLevel` — reset the world, then wait for Enter to spawn
@@ -384,6 +391,7 @@ impl Game {
 
             match self.state {
                 Screen::Menu => {
+                    self.menu_fade = self.menu_fade.saturating_sub(1);
                     // `StartScreenUpdate(1)`: the showcase monitor
                     // animates per beat (LocalRand only — visual).
                     self.menu.beat(&mut self.local_rand, &mut self.events);
@@ -404,7 +412,7 @@ impl Game {
                 }
                 Screen::Demo => {
                     if !self.demo_run_beat() {
-                        self.end_demo();
+                        self.demo_finished();
                     }
                 }
                 Screen::Playing => {

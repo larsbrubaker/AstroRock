@@ -14,6 +14,9 @@
   random direction, so a piece could fly straight back at the ship.
 - Demos are played live by a computer pilot. Each of the 31 starts on
   the level its 1996 original did, in a new world, so no two are alike.
+  The pilot plays like a person at the keys: it decides a few times a
+  second, holds a turn until it is done and fires in bursts. A demo runs
+  half a minute, then fades to black and back to the start screen.
   The old recordings were made before the game's physics were finished
   and lost the ship within seconds; they remain as test input.
 - A page that hosts the web build can keep a scoreboard: when a run

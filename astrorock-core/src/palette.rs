@@ -43,6 +43,15 @@ impl Palette {
         (self.rgb[i], self.rgb[i + 1], self.rgb[i + 2])
     }
 
+    /// The same colors at `brightness` (0 to 1), for fading a whole screen.
+    pub fn dimmed(&self, brightness: f32) -> Self {
+        let mut rgb = self.rgb;
+        for c in &mut rgb {
+            *c = (*c as f32 * brightness.clamp(0.0, 1.0)) as u8;
+        }
+        Self { rgb }
+    }
+
     /// `CPalette::GetColorIndex` — weighted squared-distance closest
     /// color over the full palette (first win on ties, early exit on a
     /// perfect match).
