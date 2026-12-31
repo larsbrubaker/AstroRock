@@ -1,14 +1,19 @@
-//! Drawing Traditional mode. The camera never moves, so a sprite hanging
-//! over an edge is drawn on both sides of the screen; the 1997 camera only
-//! ever needs the nearest copy.
+//! Drawing Traditional mode, in two layers: the 640x480 screen has what
+//! stays put, and what moves goes over it at exact positions (smooth.rs).
+//! The camera never moves, so a sprite hanging over an edge is drawn on
+//! both sides of the screen.
 
 use std::rc::Rc;
 
+use agg_gui::draw_ctx::DrawCtx;
+
+use super::smooth::{place_wrapped, Look, Looks, Pictures, Placed};
 use super::{ShipState, Traditional};
 use crate::assets;
 use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::game::{SCREEN_H, SCREEN_W};
+use crate::palette::Palette;
 use crate::rand::Rand;
 use crate::sequence::{self, FrameSequence};
 use crate::sprite::Sprite;
@@ -20,13 +25,23 @@ const HINT_BEATS: u32 = 150;
 
 pub(super) struct Drawing {
     stars: Vec<(i32, i32)>,
-    flames: Vec<Rc<FrameSequence>>,
+    /// Full-size art for what collides at half size.
+    ship: Rc<FrameSequence>,
+    shot: Rc<FrameSequence>,
+    saucer_shot: Rc<FrameSequence>,
+    flames: [Rc<FrameSequence>; 5],
+    pictures: Pictures,
     digits: Font,
     text: Font,
     life: Frame,
     red: [u8; 256],
     overlay: [u8; 256],
     game_over: Frame,
+}
+
+/// The picture in `art` for the frame a sprite is on.
+fn frame_of<'a>(art: &'a FrameSequence, sprite: &Sprite) -> &'a Frame {
+    &art.frames[sprite.cur_frame as usize % art.frames.len()]
 }
 
 impl Drawing {
@@ -38,16 +53,17 @@ impl Drawing {
                     (x, rand.rand(SCREEN_H as u32) as i32)
                 })
                 .collect(),
+            ship: sequence::ship(),
+            shot: sequence::shot01(),
+            saucer_shot: sequence::shothk(),
             flames: [
                 sequence::thrust0(),
                 sequence::thrust1(),
                 sequence::thrust2(),
                 sequence::thrust3(),
                 sequence::thrust4(),
-            ]
-            .iter()
-            .map(|s| s.half_size())
-            .collect(),
+            ],
+            pictures: Pictures::default(),
             digits: Font::score(),
             text: Font::astro(),
             life: assets::frame_from_indexed_png(assets::LIVES_PNG),
@@ -58,64 +74,78 @@ impl Drawing {
     }
 }
 
-/// Every copy of a sprite that touches the screen.
-fn blit_wrapped(screen: &mut Frame, art: &Frame, x: f32, y: f32, mode: BlitMode) {
-    let (left, top) = art.dest_top_left(x as i32, y as i32, false);
-    for wrap_y in [-SCREEN_H, 0, SCREEN_H] {
-        for wrap_x in [-SCREEN_W, 0, SCREEN_W] {
-            screen.blit(art, &art.bounds(), left + wrap_x, top + wrap_y, mode);
-        }
-    }
-}
-
-fn draw_sprite(screen: &mut Frame, sprite: &Sprite) {
-    if sprite.visible {
-        blit_wrapped(
-            screen,
-            sprite.current_art(),
-            sprite.x_pos,
-            sprite.y_pos,
-            BlitMode::Transparent0,
-        );
-    }
-}
-
 impl Traditional {
-    /// Compose the whole 640x480 screen.
+    /// Compose what stays put: the stars, the score and the ships left.
+    /// The rest is [`Self::paint`]ed over it.
     pub fn draw(&self, screen: &mut Frame) {
-        let d = &self.drawing;
         screen.erase(&screen.bounds());
-        for &(x, y) in &d.stars {
+        for &(x, y) in &self.drawing.stars {
             screen.pset(x, y, STAR_COLOR);
         }
-        for sprite in self.explosions.iter() {
-            draw_sprite(screen, sprite);
+        self.draw_status(screen);
+    }
+
+    /// Everything that moves, `ahead` (0 to 1) of the way into the next beat.
+    pub(super) fn placed(&self, ahead: f32) -> Vec<Placed<'_>> {
+        let d = &self.drawing;
+        let mut out = Vec::new();
+        let mut place = |sprite: &Sprite, art, look, scale| {
+            if sprite.visible {
+                let x = sprite.x_pos + sprite.x_delta * ahead;
+                let y = sprite.y_pos + sprite.y_delta * ahead;
+                place_wrapped(&mut out, art, look, scale, x as f64, y as f64);
+            }
+        };
+        for sprite in self.explosions.iter().filter(|s| s.visible) {
+            place(sprite, sprite.current_art(), Look::Plain, 1.0);
         }
         for rock in &self.rocks {
-            draw_sprite(screen, &rock.sprite);
+            place(&rock.sprite, rock.sprite.current_art(), Look::Plain, 1.0);
         }
-        for shot in self.shots.iter().chain(&self.saucer_shots) {
-            draw_sprite(screen, &shot.sprite);
-        }
-        if let Some(saucer) = &self.saucer {
-            draw_sprite(screen, &saucer.sprite);
-        }
-        if self.ship.visible {
-            let (x, y) = (self.ship.x_pos, self.ship.y_pos);
-            blit_wrapped(
-                screen,
-                self.ship.current_art(),
-                x,
-                y,
-                BlitMode::RemapSource(&d.red),
-            );
-            if self.thrusting {
-                let flame = &d.flames[self.beats as usize % d.flames.len()];
-                let art = &flame.frames[self.ship.cur_frame as usize % flame.frames.len()];
-                blit_wrapped(screen, art, x, y, BlitMode::Transparent0);
+        for (shots, art) in [(&self.shots, &d.shot), (&self.saucer_shots, &d.saucer_shot)] {
+            for shot in shots {
+                place(&shot.sprite, frame_of(art, &shot.sprite), Look::Plain, 0.5);
             }
         }
-        self.draw_status(screen);
+        if let Some(saucer) = &self.saucer {
+            let scale = if saucer.small { 0.5 } else { 1.0 };
+            let art = frame_of(&self.art.big_saucer, &saucer.sprite);
+            place(&saucer.sprite, art, Look::Plain, scale);
+        }
+        place(&self.ship, frame_of(&d.ship, &self.ship), Look::Red, 0.5);
+        if self.thrusting {
+            let flame = &d.flames[self.beats as usize % d.flames.len()];
+            place(&self.ship, frame_of(flame, &self.ship), Look::Plain, 0.5);
+        }
+        if let ShipState::GameOver(_) = self.state {
+            let art = &d.game_over;
+            out.push(Placed {
+                art,
+                look: Look::Overlay,
+                left: ((SCREEN_W - art.width) / 2) as f64,
+                top: ((SCREEN_H - art.height) / 2) as f64,
+                scale: 1.0,
+            });
+        }
+        out
+    }
+
+    /// Draw what moves over the game surface, which is at `game` (x, y, w,
+    /// h) in the window.
+    pub fn paint(
+        &self,
+        ctx: &mut dyn DrawCtx,
+        game: (f64, f64, f64, f64),
+        ahead: f32,
+        palette: &Palette,
+    ) {
+        let d = &self.drawing;
+        let looks = Looks {
+            red: &d.red,
+            overlay: &d.overlay,
+        };
+        d.pictures
+            .paint(ctx, game, &self.placed(ahead), &looks, palette);
     }
 
     fn draw_status(&self, screen: &mut Frame) {
@@ -154,16 +184,6 @@ impl Traditional {
                 "SHIELD KEY: HYPERSPACE",
                 Justify::Center,
                 BlitMode::Transparent0,
-            );
-        }
-        if let ShipState::GameOver(_) = self.state {
-            let art = &d.game_over;
-            screen.blit(
-                art,
-                &art.bounds(),
-                (SCREEN_W - art.width) / 2,
-                (SCREEN_H - art.height) / 2,
-                BlitMode::RemapDestOn1(&d.overlay),
             );
         }
     }

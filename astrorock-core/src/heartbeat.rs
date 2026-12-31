@@ -49,6 +49,13 @@ impl HeartBeat {
         owed
     }
 
+    /// How far `now_ms` is into the beat under way, 0 to 1 (modern): what
+    /// is drawn between two beats is drawn where it has got to.
+    pub fn into_beat(&self, now_ms: u64) -> f32 {
+        let since = now_ms.saturating_sub(self.start_ms) * self.beats_per_second;
+        (since % 1000) as f32 / 1000.0
+    }
+
     pub fn set_max_beats_to_skip(&mut self, max: u32) {
         self.max_beats_to_skip = max;
     }

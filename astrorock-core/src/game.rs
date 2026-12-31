@@ -31,7 +31,7 @@ use crate::gloops::Gloops;
 use crate::goodies::Goodies;
 use crate::heartbeat::HeartBeat;
 use crate::hks::Hks;
-use crate::input::{Binding, KeysHeld};
+use crate::input::{Binding, HeldKeys, KeysHeld};
 use crate::intermission::{Intermission, LevelStats};
 use crate::menu::Menu;
 use crate::palette::{FadeBlits, Palette};
@@ -103,6 +103,9 @@ pub struct Game {
     pub(crate) started: Instant,
     pub(crate) state: Screen,
     pub(crate) keys: KeysHeld,
+    pub(crate) held: HeldKeys,
+    /// How far into the next beat the screen is, 0 to 1.
+    pub(crate) ahead: f32,
     pub(crate) enter_pressed: bool,
     pub(crate) ship: PlayerShip,
     pub(crate) thrust: Thrust,
@@ -233,6 +236,8 @@ impl Game {
             started: Instant::now(),
             state: Screen::Menu,
             keys: KeysHeld::default(),
+            held: HeldKeys::default(),
+            ahead: 0.0,
             enter_pressed: false,
             ship: PlayerShip::new(),
             thrust: Thrust::new(),
@@ -376,6 +381,7 @@ impl Game {
     pub fn advance(&mut self, now_ms: u64) {
         let clip = Self::clip();
         let beats = self.heartbeat.read_and_clear(now_ms);
+        self.ahead = self.heartbeat.into_beat(now_ms);
         for _ in 0..beats {
             // Top of the original per-update loop: `PausePlayerUpdate`
             // and the `ResetMusicFrequencyDelay` clock tick per BEAT.
@@ -670,8 +676,29 @@ impl Game {
         }
     }
 
+    /// The window lost the keyboard: whatever is let go from here on is
+    /// never reported.
+    pub fn release_keys(&mut self) {
+        self.held.release_all();
+        self.keys_from_player();
+    }
+
+    /// The player's keys fly the ship, except in a demo.
+    pub(crate) fn keys_from_player(&mut self) {
+        if self.state != Screen::Demo {
+            self.keys = self.held.actions();
+        }
+    }
+
     /// Route a key through the bindings table (input.rs).
     pub fn set_key(&mut self, key: &Key, down: bool) -> bool {
+        let binding = self.menu.bindings.lookup(key);
+        if down {
+            self.held.press(key, binding);
+        } else {
+            self.held.release(key, binding);
+        }
+        self.keys_from_player();
         // `MyKbhit()` — ANY key interrupts demo playback.
         if self.state == Screen::Demo {
             if down {
@@ -695,13 +722,7 @@ impl Game {
                 return true;
             }
         }
-        match self.menu.bindings.lookup(key) {
-            Some(Binding::Left) => self.keys.left = down,
-            Some(Binding::Right) => self.keys.right = down,
-            Some(Binding::Thrust) => self.keys.thrust = down,
-            Some(Binding::Fire) => self.keys.fire = down,
-            Some(Binding::Shield) => self.keys.shield = down,
-            Some(Binding::Bomb) => self.keys.bomb = down,
+        match binding {
             Some(Binding::Start) => {
                 if down {
                     self.enter_pressed = true;
@@ -710,6 +731,11 @@ impl Game {
             Some(Binding::Menu) => {
                 if down {
                     match self.state {
+                        Screen::Traditional
+                            if self.traditional.as_ref().is_some_and(|run| run.over()) =>
+                        {
+                            self.enter_pressed = true;
+                        }
                         // The requested flow: Esc pauses into options.
                         Screen::Playing | Screen::Traditional => {
                             self.menu.show_options_from_game();
@@ -729,6 +755,8 @@ impl Game {
                     }
                 }
             }
+            // The ship's own keys are in `held` already.
+            Some(_) => {}
             None => return false,
         }
         true

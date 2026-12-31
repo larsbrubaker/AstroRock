@@ -157,8 +157,8 @@ mod tests {
         let (mut g, reports) = game_with_recorder();
         let mut now = start_and_spawn(&mut g);
 
-        // Quit through the confirm page: GAME OVER over a live ship.
-        g.handle_menu_action(MenuAction::EndGame);
+        // GAME OVER over a ship that can still score, as shots in flight do.
+        g.enter_game_over();
         assert!(g.state == Screen::GameOver);
         let at_entry = g.ship.score;
         assert_eq!(*reports.borrow(), vec![at_entry]);
@@ -222,20 +222,14 @@ mod tests {
     #[test]
     fn a_score_of_zero_is_reported_when_the_player_quits() {
         let (mut g, reports) = game_with_recorder();
-        let now = start_and_spawn(&mut g);
+        start_and_spawn(&mut g);
 
         // Esc -> Quit -> Yes: the run ends with nothing scored, which
         // never makes the high-score table but is still a run.
         assert_eq!(g.ship.score, 0);
         g.handle_menu_action(MenuAction::EndGame);
-        assert!(g.state == Screen::GameOver);
-        assert_eq!(*reports.borrow(), vec![0]);
-
-        // Left at once, still on 0: no second report.
-        press_enter(&mut g, now);
         assert!(g.state == Screen::Menu);
-        assert_eq!(g.ship.score, 0);
-        assert_eq!(*reports.borrow(), vec![0]);
+        assert_eq!(*reports.borrow(), vec![0], "told once");
     }
 
     #[test]

@@ -23,7 +23,7 @@ const ICON_FONT_BYTES: &[u8] = include_bytes!("../assets/fa.ttf");
 pub struct TitleScreen {
     bounds: GuiRect,
     children: Vec<Box<dyn Widget>>,
-    game: Game,
+    pub(crate) game: Game,
     rgba: Vec<u8>,
     icons: Arc<Font>,
     /// Chrome button hit rects in widget coords — recomputed each
@@ -288,6 +288,10 @@ impl Widget for TitleScreen {
             dh,
         );
 
+        if let Some(run) = self.game.traditional_on_screen() {
+            run.paint(ctx, layout.game, self.game.ahead, &self.game.palette);
+        }
+
         // Touch controls draw LAST — the translucent plates sit on
         // top of the playfield they may overlap.
         if let Some(ui) = touch_ui {
@@ -324,6 +328,10 @@ impl Widget for TitleScreen {
                 } else {
                     EventResult::Ignored
                 }
+            }
+            Event::WindowDeactivated => {
+                self.game.release_keys();
+                EventResult::Ignored
             }
             Event::MouseDown { pos, .. } => {
                 // The size gear + its dropdown come first: an open
