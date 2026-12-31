@@ -47,24 +47,48 @@ pub struct KeysHeld {
     pub bomb: bool,
 }
 
-/// The keys the player has down, with what each did when it was pressed.
+/// A key the player has down.
+struct Held {
+    /// Which key it is, where the shell knows (`agg_gui::event::physical_key`).
+    code: Option<String>,
+    /// What it typed when it was pressed. Shift, which fires, and Option can
+    /// change that while it is down.
+    key: Key,
+    /// What it did when it was pressed.
+    binding: Option<Binding>,
+}
+
+impl Held {
+    fn is(&self, key: &Key, code: Option<&str>) -> bool {
+        match (&self.code, code) {
+            (Some(held), Some(code)) => held == code,
+            _ => key_matches(&self.key, key),
+        }
+    }
+}
+
+/// The keys the player has down, the newest last.
 ///
-/// A release can go missing or arrive as another key, and a ship that
-/// turns or burns by itself is worse than one that has to be told again.
-/// So whenever it is unclear what was let go, everything is.
+/// A release can go missing, or without a physical key arrive as another
+/// one, and a ship that turns or burns by itself is worse than one that has
+/// to be told again. So whenever it is unclear what was let go, everything is.
 #[derive(Default)]
 pub struct HeldKeys {
-    down: Vec<(Key, Option<Binding>)>,
+    down: Vec<Held>,
 }
 
 impl HeldKeys {
-    pub fn press(&mut self, key: &Key, binding: Option<Binding>) {
-        if !self.down.iter().any(|(k, _)| key_matches(k, key)) {
-            self.down.push((key.clone(), binding));
+    pub fn press(&mut self, key: &Key, code: Option<&str>, binding: Option<Binding>) {
+        if !self.is_down(key, code) {
+            self.down.push(Held {
+                code: code.map(str::to_string),
+                key: key.clone(),
+                binding,
+            });
         }
     }
 
-    pub fn release(&mut self, key: &Key, binding: Option<Binding>) {
+    pub fn release(&mut self, key: &Key, code: Option<&str>, binding: Option<Binding>) {
         // macOS never reports a key let go while Command is down.
         let command = matches!(key, Key::Other(name) if name == "Meta" || name == "Super");
         // Shift or Option can change a key's character while it is down:
@@ -72,35 +96,42 @@ impl HeldKeys {
         let found = self
             .down
             .iter()
-            .position(|(k, _)| key_matches(k, key))
+            .position(|held| held.is(key, code))
             .or_else(|| {
-                self.down
-                    .iter()
-                    .position(|(_, b)| b.is_some() && *b == binding)
+                self.down.iter().position(|held| {
+                    held.code.is_none() && held.binding.is_some() && held.binding == binding
+                })
             });
         match found {
             Some(i) if !command => {
                 self.down.remove(i);
             }
+            // A key whose press went elsewhere: the others are still down.
+            None if code.is_some() && !command => {}
             _ => self.down.clear(),
         }
     }
 
     /// Down already: pressing it again is the keyboard repeating it.
-    pub fn is_down(&self, key: &Key) -> bool {
-        self.down.iter().any(|(k, _)| key_matches(k, key))
+    pub fn is_down(&self, key: &Key, code: Option<&str>) -> bool {
+        self.down.iter().any(|held| held.is(key, code))
     }
 
     pub fn release_all(&mut self) {
         self.down.clear();
     }
 
-    /// What the held keys ask of the ship.
+    /// What the held keys ask of the ship. Of the two turns the newer one
+    /// counts (modern): fingers changing direction overlap, and in 1997 the
+    /// ship stood still meanwhile.
     pub fn actions(&self) -> KeysHeld {
-        let held = |action| self.down.iter().any(|(_, b)| *b == Some(action));
+        let held = |action| self.down.iter().any(|held| held.binding == Some(action));
+        let is_turn = |b: &Binding| matches!(b, Binding::Left | Binding::Right);
+        let mut newest_first = self.down.iter().rev().filter_map(|held| held.binding);
+        let turn = newest_first.find(is_turn);
         KeysHeld {
-            left: held(Binding::Left),
-            right: held(Binding::Right),
+            left: turn == Some(Binding::Left),
+            right: turn == Some(Binding::Right),
             thrust: held(Binding::Thrust),
             shield: held(Binding::Shield),
             fire: held(Binding::Fire),
@@ -122,6 +153,27 @@ const ALTERNATES: [(&Key, Binding); 8] = [
     (&Key::Char('b'), Binding::Bomb),
     (&Key::Char(' '), Binding::Shield),
 ];
+
+/// What the physical key `code` types on a US keyboard with nothing else
+/// down, for the keys that type.
+fn plain_key(code: &str) -> Option<Key> {
+    let letter = code.strip_prefix("Key").or(code.strip_prefix("Digit"));
+    let typed = match code {
+        "Minus" => '-',
+        "Equal" => '=',
+        "BracketLeft" => '[',
+        "BracketRight" => ']',
+        "Backslash" => '\\',
+        "Semicolon" => ';',
+        "Quote" => '\'',
+        "Backquote" => '`',
+        "Comma" => ',',
+        "Period" => '.',
+        "Slash" => '/',
+        _ => letter?.chars().next()?.to_ascii_lowercase(),
+    };
+    Some(Key::Char(typed))
+}
 
 /// Case-insensitive key equality (Char keys arrive shifted).
 fn key_matches(a: &Key, b: &Key) -> bool {
@@ -221,6 +273,12 @@ impl Bindings {
             }
         }
         None
+    }
+
+    /// [`Self::lookup`] for a key that may be typing something else because
+    /// Shift or Option is down: then it does what it does without them.
+    pub fn lookup_pressed(&self, key: &Key, code: Option<&str>) -> Option<Binding> {
+        self.lookup(key).or_else(|| self.lookup(&plain_key(code?)?))
     }
 
     /// `STATE_GETAKEY` assignment with the `CheckAndSwap` rule: if the

@@ -98,6 +98,10 @@ impl Traditional {
                 place_wrapped(&mut out, picture.turned(turn));
             }
         };
+        // First: their light goes behind whatever has to be dodged.
+        for sprite in self.explosions.iter().filter(|s| s.visible) {
+            place_turned(sprite, sprite.current_art(), Look::Glow, 1.0, 0.0);
+        }
         let (heading, turn) = turning::nearest(turning::shown(&self.ship, ahead));
         let hull = &d.ship.frames[heading];
         place_turned(&self.ship, hull, Look::Red, 0.5, turn);
@@ -120,10 +124,6 @@ impl Traditional {
             let scale = if saucer.small { 0.5 } else { 1.0 };
             let art = frame_of(&self.art.big_saucer, &saucer.sprite);
             place(&saucer.sprite, art, Look::Plain, scale);
-        }
-        // Last, to light up whatever they are in front of.
-        for sprite in self.explosions.iter().filter(|s| s.visible) {
-            place(sprite, sprite.current_art(), Look::Glow, 1.0);
         }
         if let ShipState::GameOver(_) = self.state {
             out.push(Placed::centered(

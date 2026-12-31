@@ -12,7 +12,7 @@ license = "MIT"
 repository = "https://github.com/larsbrubaker/AstroRock"
 
 [workspace.dependencies]
-agg-gui = "0.11.2"
+agg-gui = "0.11.3"
 # Published native shell (winit event loop + wgpu present + input plumbing).
 agg-gui-shell = "0.13.0"
 # The browser shell (canvas sizing, rAF loop, DOM input). WebGL2 only:

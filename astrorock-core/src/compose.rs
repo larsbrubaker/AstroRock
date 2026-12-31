@@ -74,6 +74,10 @@ impl Game {
             }
             // `pSpeakerSprite->Draw` — after the stars, before the goodies.
             self.speaker.sprite.draw(&self.world, &mut self.screen);
+            self.space.clear();
+            if self.explosions.iter().any(|s| s.visible) {
+                self.space.extend_from_slice(&self.screen.bits);
+            }
             self.goodies.draw(&self.world, &mut self.screen);
             self.rocks.draw(&self.world, &mut self.screen);
             self.gloops

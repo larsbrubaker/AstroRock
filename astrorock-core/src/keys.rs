@@ -33,13 +33,15 @@ impl Game {
 
     /// Route a key through the bindings table (input.rs).
     pub fn set_key(&mut self, key: &Key, down: bool) -> bool {
-        let binding = self.menu.bindings.lookup(key);
+        let code = agg_gui::event::physical_key();
+        let code = code.as_deref();
+        let binding = self.menu.bindings.lookup_pressed(key, code);
         self.count_turning(self.now_ms());
-        let repeat = down && self.held.is_down(key);
+        let repeat = down && self.held.is_down(key, code);
         if down {
-            self.held.press(key, binding);
+            self.held.press(key, code, binding);
         } else {
-            self.held.release(key, binding);
+            self.held.release(key, code, binding);
         }
         self.keys_from_player();
         // `MyKbhit()` — ANY key interrupts demo playback.

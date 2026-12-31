@@ -23,14 +23,16 @@
   blade on an empty field. On a phone it teaches the buttons there.
 - The quit question is dark red like the other plates, not bright green,
   it says REALLY, and Y and N answer it.
-- Explosions add their light to what is behind them, in both games. On
-  black they look as they did; over rocks, ships and each other they glow.
+- Explosions are light, in both games. They add up where they meet, and
+  they are behind the rocks, the enemies and the shots, so nothing you have
+  to dodge is hidden by one.
 - Built on agg-gui 0.11.
-- A key no longer stays down by itself. What a demo's pilot was holding
-  carried over into the next game, and a release was lost when the window
-  lost the keyboard, when Shift or Option changed the key's character
-  while it was down, and on a Mac when Command was down. When it is
-  unclear what was let go, every key is.
+- A key no longer stays down by itself, and turning no longer stops by
+  itself while shooting. The game goes by the physical key and not by what
+  it types, which Shift (it fires) and Option change while it is down. It
+  lets go of every key when the window loses the keyboard, and when a demo
+  gives way to a game. When both turn keys are down, the newer one turns
+  the ship; they used to cancel out.
 - The game hears the keys as soon as the desktop build's crash prompt is
   answered, by key or by mouse. It took a click on the game first.
 - Quitting a game goes straight to the start screen (or to the name page,
@@ -63,7 +65,7 @@
   `run_report::RunReporter` seam, handed over at startup like the
   audio sink and the settings store
   (`build_astrorock_app_with_run_reporter`).
-- Builds on agg-gui 0.11.2, agg-gui-shell 0.13.0 and agg-gui-web-shell
+- Builds on agg-gui 0.11.3, agg-gui-shell 0.13.0 and agg-gui-web-shell
   0.12.0 (were agg-gui 0.6.0 and agg-gui-shell 0.8.0, which the sibling
   checkout no longer matched, so its `[patch]` had stopped applying).
   The web shell is now `agg-gui-web-shell` itself rather than the

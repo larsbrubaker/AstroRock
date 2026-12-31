@@ -2,16 +2,20 @@
 //!
 //! `compose` draws the 1997 screen without them, and the window puts them on
 //! top as pictures (smooth.rs): the ship and all that turns with it at its
-//! exact heading (turning.rs), and the explosions as light added to whatever
-//! they are in front of. They stay on whole pixels, as the world around them
+//! exact heading (turning.rs), and the explosions as light added to the space
+//! behind everything. What is in play is drawn again over them, letting some
+//! of the light through ([`IN_FRONT`]), so that a rock can be seen coming
+//! through a blast. The ship is over it all. They stay on whole pixels, as the world around them
 //! does. The plates that cover the play field come after them.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use agg_gui::draw_ctx::DrawCtx;
 
 use crate::assets;
-use crate::game::{Game, Screen};
+use crate::frame::Frame;
+use crate::game::{Game, Screen, SCREEN_H, SCREEN_W};
 use crate::sequence::{self, FrameSequence};
 use crate::smooth::{Look, Looks, Pictures, Placed};
 use crate::sprite::Sprite;
@@ -19,6 +23,10 @@ use crate::turning;
 
 /// Pictures in the thrust flame's flicker.
 pub(crate) const NUM_THRUSTS: usize = 5;
+
+/// How much of an explosion's light the rocks and the rest keep off. What is
+/// left shows a hit on one that survives it.
+const IN_FRONT: f32 = 0.65;
 
 pub(crate) struct PlayPictures {
     /// Kept here and not borrowed from the ship, which every game replaces:
@@ -66,43 +74,98 @@ impl Game {
             };
             // The play field, or what the level's closing iris leaves of it.
             let field = self.world.on_screen_rect;
-            let placed = self.placed();
-            self.pictures
-                .made
-                .paint(ctx, game, &field, &placed, &looks, &self.palette);
+            let made = &self.pictures.made;
+            let paint = |ctx: &mut dyn DrawCtx, placed: &[Placed]| {
+                made.paint(ctx, game, &field, placed, &looks, &self.palette);
+            };
+            let light = self.light();
+            if !light.is_empty() {
+                paint(ctx, &light);
+                self.paint_in_front(ctx, game);
+            }
+            paint(ctx, &self.placed());
         }
         ctx.restore();
     }
 
-    /// The full game's pictures, back to front.
-    pub(crate) fn placed(&self) -> Vec<Placed<'_>> {
+    /// The composed play field without the space behind it, over the light.
+    fn paint_in_front(&self, ctx: &mut dyn DrawCtx, game: (f64, f64, f64, f64)) {
+        let (dx, dy, dw, dh) = game;
+        if self.space.len() != self.screen().bits.len() {
+            return; // nothing has been composed yet
+        }
+        // In the colors the composed screen has under it, which in a fade
+        // are darker already.
+        let palette = self.current_palette().dimmed(self.brightness());
+        let field = self.world.on_screen_rect;
+        let mut pixels = vec![0; self.space.len() * 4];
+        let seen = self.screen().bits.iter().zip(&self.space);
+        for (i, (&index, &space)) in seen.enumerate() {
+            let (x, y) = (i as i32 % SCREEN_W, i as i32 / SCREEN_W);
+            let inside =
+                (field.left..field.right).contains(&x) && (field.top..field.bottom).contains(&y);
+            if inside && index != space {
+                let (r, g, b) = palette.color(index);
+                pixels[i * 4..][..4].copy_from_slice(&[r, g, b, (IN_FRONT * 255.0) as u8]);
+            }
+        }
+        ctx.save();
+        ctx.set_global_alpha(1.0);
+        ctx.draw_image_rgba_arc(
+            &Arc::new(pixels),
+            SCREEN_W as u32,
+            SCREEN_H as u32,
+            dx,
+            dy,
+            dw,
+            dh,
+        );
+        ctx.restore();
+    }
+
+    /// Whether the play field shows the ship, and whether it shows at all.
+    fn flying(&self) -> (bool, bool) {
         let iris = self.state == Screen::Intermission && self.inter.close_level > 0;
         let flying = iris || matches!(self.state, Screen::Playing | Screen::Demo | Screen::Lesson);
+        (flying, flying || self.state == Screen::GameOver)
+    }
+
+    fn place<'a>(&self, sprite: &Sprite, art: &'a Frame, look: Look) -> Placed<'a> {
+        let (x, y) = (sprite.x_pos as i32, sprite.y_pos as i32);
+        let (x, y) = self.world.map_to_screen(x, y);
+        Placed::at(art, look, 1.0, x as f64, y as f64)
+    }
+
+    /// The full game's explosions.
+    fn light(&self) -> Vec<Placed<'_>> {
+        let booms = self.explosions.iter().filter(|s| s.visible);
+        let light = booms.map(|boom| self.place(boom, boom.current_art(), Look::Glow));
+        match self.flying() {
+            (_, true) => light.collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The full game's pictures over the play field, back to front.
+    pub(crate) fn placed(&self) -> Vec<Placed<'_>> {
+        let (flying, shows) = self.flying();
         let mut out = Vec::new();
-        if !flying && self.state != Screen::GameOver {
+        if !shows {
             return out;
         }
-        let at = |sprite: &Sprite, art, look| {
-            let (x, y) = (sprite.x_pos as i32, sprite.y_pos as i32);
-            let (x, y) = self.world.map_to_screen(x, y);
-            Placed::at(art, look, 1.0, x as f64, y as f64)
-        };
         let ship = &self.ship;
         if flying && ship.sprite.visible {
             let (frame, turn) = turning::nearest(turning::shown(&ship.sprite, self.ahead));
             if ship.shield_on {
                 let art = &self.pictures.shield.frames[frame];
-                out.push(at(&ship.sprite, art, Look::Plain).turned(turn));
+                out.push(self.place(&ship.sprite, art, Look::Plain).turned(turn));
             }
             let art = &self.pictures.hull.frames[frame];
-            out.push(at(&ship.sprite, art, Look::Red).turned(turn));
+            out.push(self.place(&ship.sprite, art, Look::Red).turned(turn));
             if ship.thrusting {
                 let art = &self.pictures.flames[ship.cur_thrust].frames[frame];
-                out.push(at(&ship.sprite, art, Look::Plain).turned(turn));
+                out.push(self.place(&ship.sprite, art, Look::Plain).turned(turn));
             }
-        }
-        for boom in self.explosions.iter().filter(|s| s.visible) {
-            out.push(at(boom, boom.current_art(), Look::Glow));
         }
         // `pScreen->Blit(art, centered on OnScreenRect, &RedBlit)`.
         let plate = match self.state {
@@ -120,7 +183,6 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::{SCREEN_H, SCREEN_W};
     use crate::menu::MenuAction;
     use crate::rect::Rect;
     use agg_gui::event::Key;
@@ -262,12 +324,36 @@ mod tests {
     }
 
     #[test]
+    fn a_rock_can_be_seen_through_any_number_of_explosions() {
+        let mut g = alone();
+        g.ship.sprite.visible = false;
+        let (x, y) = (g.ship.sprite.x_pos as i32, g.ship.sprite.y_pos as i32);
+        let (cx, cy) = (SCREEN_W / 2, g.on_screen().height() / 2);
+        for _ in 0..6 {
+            g.explosions.play_explo(x, y, &g.world, &mut g.events);
+        }
+        g.compose();
+        // A rock's pixel in the middle of them, and space beside it.
+        let rock = (1..=255).max_by_key(|&i| {
+            let (r, gr, b) = g.palette.color(i);
+            (r.abs_diff(90) < 9 && gr.abs_diff(90) < 9 && b.abs_diff(90) < 9) as u8
+        });
+        g.screen.pset(cx, cy, rock.unwrap());
+        let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
+        let at = painted(&g, black);
+        let (seen, beside) = (at(cx, cy), at(cx + 1, cy));
+        let sum = |c: [u8; 3]| c.iter().map(|&c| c as u32).sum::<u32>();
+        assert!(sum(beside) > sum(seen) + 200, "{beside:?} hides {seen:?}");
+    }
+
+    #[test]
     fn the_plates_cover_the_explosions_and_the_tally_shows_neither() {
         let mut g = alone();
         g.explosions.play_explo(5, 5, &g.world, &mut g.events);
         g.need_add_player = true;
         let looks: Vec<Look> = g.placed().iter().map(|p| p.look).collect();
-        assert_eq!(looks, [Look::Red, Look::Glow, Look::Overlay]);
+        assert_eq!(looks, [Look::Red, Look::Overlay]);
+        assert_eq!(g.light().len(), 1);
         // A closing level narrows down on the ship, and them with it.
         let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
         g.state = Screen::Intermission;
@@ -281,8 +367,8 @@ mod tests {
         assert!((-30..30).all(|d| (-4..4).contains(&d) || at(cx + d, cy) == [0, 0, 0]));
 
         g.inter.close_level = 0;
-        assert!(g.placed().is_empty());
+        assert!(g.placed().is_empty() && g.light().is_empty());
         g.state = Screen::Menu;
-        assert!(g.placed().is_empty());
+        assert!(g.placed().is_empty() && g.light().is_empty());
     }
 }

@@ -5,7 +5,7 @@ use crate::game::{Game, Screen};
 use crate::input::KeysHeld;
 use crate::menu::{MenuAction, Page};
 use crate::title_screen::TitleScreen;
-use agg_gui::event::{Event, Key};
+use agg_gui::event::{with_physical_key, Event, Key};
 use agg_gui::Widget;
 
 const NOTHING: KeysHeld = KeysHeld {
@@ -98,5 +98,173 @@ fn y_and_n_answer_the_quit_question() {
         game.menu.page = Page::ReallyQuit;
         assert!(game.set_key(&Key::Char(key), true));
         assert!(game.state == state, "after {key}");
+    }
+}
+
+/// A US keyboard and its player, down to what Shift and Option do to a key's
+/// character while it is held and to which key the system repeats.
+struct Keyboard {
+    screen: TitleScreen,
+    /// Physical keys down, the newest last.
+    down: Vec<&'static str>,
+}
+
+impl Keyboard {
+    fn new() -> Self {
+        let mut screen = TitleScreen::new();
+        screen
+            .game
+            .handle_menu_action(MenuAction::StartGame { level: 0 });
+        let down = Vec::new();
+        Self { screen, down }
+    }
+
+    fn types(&self, code: &str) -> Key {
+        let shift = self.down.iter().any(|c| c.starts_with("Shift"));
+        let option = self.down.contains(&"AltLeft");
+        match code {
+            "ArrowLeft" => Key::ArrowLeft,
+            "ArrowRight" => Key::ArrowRight,
+            "ShiftLeft" | "ShiftRight" => Key::Other("Shift".into()),
+            "AltLeft" => Key::Other("Alt".into()),
+            "Slash" => Key::Char(match (option, shift) {
+                (false, false) => '/',
+                (false, true) => '?',
+                (true, _) => '÷',
+            }),
+            "KeyZ" if option => Key::Char('Ω'),
+            "KeyX" if option => Key::Char('≈'),
+            "KeyM" if option => Key::Char('µ'),
+            _ => {
+                let letter = code.chars().last().unwrap();
+                Key::Char(if shift {
+                    letter
+                } else {
+                    letter.to_ascii_lowercase()
+                })
+            }
+        }
+    }
+
+    fn send(&mut self, code: &str, down: bool) {
+        let key = self.types(code);
+        let modifiers = Default::default();
+        let event = if down {
+            Event::KeyDown { key, modifiers }
+        } else {
+            Event::KeyUp { key, modifiers }
+        };
+        with_physical_key(Some(code.into()), || self.screen.on_event(&event));
+    }
+
+    fn press(&mut self, code: &'static str) {
+        self.down.push(code);
+        self.send(code, true);
+    }
+
+    fn release(&mut self, code: &'static str) {
+        self.down.retain(|c| *c != code);
+        self.send(code, false);
+    }
+
+    /// The system repeats the newest key that is no modifier.
+    fn repeat(&mut self) {
+        let modifier = |c: &str| c.starts_with("Shift") || c.starts_with("Alt");
+        if let Some(code) = self.down.iter().copied().rfind(|c| !modifier(c)) {
+            self.send(code, true);
+        }
+    }
+
+    /// What the fingers on the keys ask for.
+    fn meant(&self) -> KeysHeld {
+        let down = |codes: &[&str]| self.down.iter().any(|c| codes.contains(c));
+        let turn = self.down.iter().rev().find_map(|c| match *c {
+            "KeyZ" | "ArrowLeft" => Some(-1),
+            "KeyX" | "ArrowRight" => Some(1),
+            _ => None,
+        });
+        KeysHeld {
+            left: turn == Some(-1),
+            right: turn == Some(1),
+            thrust: down(&["Slash", "KeyN"]),
+            shield: false,
+            fire: down(&["ShiftLeft", "ShiftRight", "KeyM"]),
+            bomb: false,
+        }
+    }
+}
+
+#[test]
+fn a_thrust_key_repeated_while_shooting_is_let_go() {
+    let mut keyboard = Keyboard::new();
+    keyboard.press("Slash");
+    keyboard.press("ShiftLeft");
+    keyboard.repeat();
+    keyboard.release("Slash");
+    assert!(!keyboard.screen.game.keys.thrust);
+}
+
+#[test]
+fn letting_go_of_one_key_leaves_the_turn_held() {
+    // The game saw nothing of the press: it may have gone to a dialog.
+    let mut keyboard = Keyboard::new();
+    keyboard.press("KeyZ");
+    keyboard.send("KeyQ", false);
+    assert!(keyboard.screen.game.keys.left);
+}
+
+#[test]
+fn the_newer_of_two_turn_keys_turns_the_ship() {
+    // Fingers changing direction overlap: neither key may stop the other.
+    let mut keyboard = Keyboard::new();
+    keyboard.press("KeyZ");
+    keyboard.press("KeyX");
+    assert!(keyboard.screen.game.keys.right && !keyboard.screen.game.keys.left);
+    keyboard.release("KeyX");
+    assert!(keyboard.screen.game.keys.left && !keyboard.screen.game.keys.right);
+}
+
+#[test]
+fn a_key_does_the_same_with_shift_down() {
+    let mut keyboard = Keyboard::new();
+    let bindings = &mut keyboard.screen.game.menu.bindings;
+    bindings.assign(crate::input::Binding::Left, Key::Char(';'));
+    with_physical_key(Some("Semicolon".into()), || {
+        keyboard.screen.game.set_key(&Key::Char(':'), true)
+    });
+    assert!(keyboard.screen.game.keys.left);
+}
+
+#[test]
+fn the_ship_does_what_the_fingers_do() {
+    const KEYS: [&str; 10] = [
+        "KeyZ",
+        "KeyX",
+        "ArrowLeft",
+        "ArrowRight",
+        "Slash",
+        "KeyN",
+        "KeyM",
+        "ShiftLeft",
+        "ShiftRight",
+        "AltLeft",
+    ];
+    let mut rand = crate::rand::Rand::new();
+    let mut keyboard = Keyboard::new();
+    let mut story = Vec::new();
+    for _ in 0..20_000 {
+        let code = KEYS[rand.rand(KEYS.len() as u32) as usize];
+        if rand.rand(3) == 0 {
+            keyboard.repeat();
+            story.push("repeat".to_string());
+        } else if keyboard.down.contains(&code) {
+            keyboard.release(code);
+            story.push(format!("{code} up"));
+        } else {
+            keyboard.press(code);
+            story.push(format!("{code} down"));
+        }
+        let last = &story[story.len().saturating_sub(8)..];
+        assert_eq!(keyboard.screen.game.keys, keyboard.meant(), "{last:?}");
     }
 }

@@ -88,6 +88,9 @@ pub struct Game {
     pub(crate) press_enter: Frame,
     pub(crate) transred: [u8; 256],
     pub(crate) stars: Vec<(i32, i32)>,
+    /// The play field with nothing but the space behind everything in it,
+    /// while an explosion shows (play_pictures.rs).
+    pub(crate) space: Vec<u8>,
     pub(crate) rocks: Rocks,
     pub(crate) gloops: Gloops,
     pub(crate) hks: Hks,
@@ -249,6 +252,7 @@ impl Game {
             enter_pressed: false,
             ship: PlayerShip::new(),
             pictures: PlayPictures::new(),
+            space: Vec::new(),
             radar: Radar::new(),
             statbar,
             stats: LevelStats::new(),

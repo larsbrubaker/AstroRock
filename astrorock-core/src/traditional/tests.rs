@@ -106,12 +106,12 @@ fn the_ship_turns_to_any_heading_and_shoots_that_way() {
 }
 
 #[test]
-fn explosions_light_up_what_they_are_in_front_of() {
+fn explosions_light_up_space_and_hide_nothing() {
     let (mut g, mut ev) = alone();
     g.add_rock(RockSize::Big, (100.0, 100.0), (0.0, 0.0));
     g.explosions.play_explo(100, 100, &g.world, &mut ev);
     let looks: Vec<Look> = g.placed(0.0).iter().map(|p| p.look).collect();
-    assert_eq!(looks, [Look::Red, Look::Plain, Look::Glow]);
+    assert_eq!(looks, [Look::Glow, Look::Red, Look::Plain]);
 }
 
 #[test]
