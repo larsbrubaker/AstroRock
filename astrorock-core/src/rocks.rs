@@ -94,6 +94,18 @@ fn split_push(kick: u32, rand: &mut Rand) -> (f32, f32) {
 }
 
 impl Rocks {
+    /// No rocks at all, for the pilot's tests.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        let mut rocks = Self::new();
+        for pool in [&mut rocks.big, &mut rocks.med, &mut rocks.lit] {
+            for s in pool.iter_mut() {
+                s.visible = false;
+            }
+        }
+        rocks
+    }
+
     /// `RocksInit` — parse the config, build the pools.
     pub fn new() -> Self {
         let mut level_num_rocks = [0u32; MAX_LEVELS];

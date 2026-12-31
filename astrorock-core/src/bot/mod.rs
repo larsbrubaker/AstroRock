@@ -5,15 +5,20 @@
 //! game bends for it, and its own small irregularities come from its own
 //! random numbers, never the game's.
 //!
-//! It is meant to look like somebody playing, so deciding and pressing
-//! keys are separate. A few times a second (at once if something is about
-//! to hit) it tries a handful of flight plans, a heading and how long to
-//! burn, against where everything will be over the next second, and settles
-//! on the best. In between, its [`Hands`] carry that out the way fingers
-//! do: they hold a key for a whole turn, call close enough good enough, and
-//! tap out shots in bursts. It raises the shield only for a hit it can no
-//! longer fly out of.
+//! It is meant to look like somebody playing, so it works in three layers:
+//!
+//! - [`Goals`]: what it is trying to do (attack that enemy, break this rock
+//!   up, fetch that power-up, get clear), kept until it is done.
+//! - Steering, here: several times a second (at once if something is about
+//!   to hit) it tries a handful of flight plans, a heading and how long to
+//!   burn, against where everything will be over the next second, and takes
+//!   the one that serves the goal best without getting hit.
+//! - [`Hands`]: carries that out the way fingers do. They hold a key for a
+//!   whole turn, call close enough good enough, and tap out shots in bursts.
+//!
+//! It raises the shield only for a hit it can no longer fly out of.
 
+mod goals;
 mod hands;
 
 use crate::collide::{BIG_COLLIDE_DAMAGE, LIT_COLLIDE_DAMAGE, MED_COLLIDE_DAMAGE};
@@ -22,6 +27,7 @@ use crate::game::{Game, WORLD_H, WORLD_W};
 use crate::input::KeysHeld;
 use crate::rand::Rand;
 use crate::sprite::Sprite;
+use goals::{Goal, Goals};
 use hands::Hands;
 
 /// Beats a plan looks ahead.
@@ -45,9 +51,18 @@ const SHOT_BEATS: usize = 30;
 const BOMB_SPEED: f32 = 6.0;
 const BOMB_BEATS: usize = 80;
 
-/// Where it likes to fight from, and the speed it can still aim at.
-const FIGHT_RANGE: f32 = 170.0;
-const EASY_SPEED: f32 = 6.0;
+/// Where it likes to be from what it is shooting at: an enemy, a rock.
+const FIGHT_RANGE: f32 = 165.0;
+const MINE_RANGE: f32 = 130.0;
+/// It likes to keep moving: no slower than this, no faster than it can
+/// still aim at, or than it can handle on the way somewhere.
+const MIN_SPEED: f32 = 3.2;
+const EASY_SPEED: f32 = 6.5;
+const TRAVEL_SPEED: f32 = 11.0;
+/// Near enough to have picked a power-up up.
+const GRAB: f32 = 18.0;
+/// From here on it is on the way, not there.
+const FAR: f32 = 330.0;
 
 /// Something that hurts, relative to the ship.
 struct Threat {
@@ -71,16 +86,46 @@ struct Target {
     radius: f32,
     hp: u32,
     enemy: bool,
+    rock: bool,
     /// Shots bounce off it: a closed spikeball.
     closed: bool,
     /// Which one it is, the same from beat to beat.
     id: usize,
 }
 
+/// The kinds of target.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Rock,
+    Enemy,
+    ClosedEnemy,
+    /// A bomber's bomb: worth a shot in passing, never a goal.
+    Bomb,
+}
+
 struct Field {
     threats: Vec<Threat>,
     targets: Vec<Target>,
-    goodies: Vec<((f32, f32), (f32, f32))>,
+    goodies: Vec<Goody>,
+}
+
+/// A power-up adrift, relative to the ship.
+struct Goody {
+    pos: (f32, f32),
+    vel: (f32, f32),
+    id: usize,
+}
+
+/// What the goal asks of the steering.
+enum Purpose {
+    /// Get within range of something and point at it.
+    Shoot { aim: Aim, range: f32 },
+    /// Fly over something, by where it is and how it moves.
+    Reach((f32, f32), (f32, f32)),
+    /// Put distance between the ship and every enemy.
+    Away,
+    /// Nothing in particular.
+    Drift,
 }
 
 #[derive(Clone, Copy)]
@@ -97,14 +142,16 @@ struct Outcome {
 }
 
 /// Beats between decisions when nothing is wrong, plus up to this many.
-const DECIDE: u32 = 7;
-const DECIDE_VARY: u32 = 7;
+const DECIDE: u32 = 4;
+const DECIDE_VARY: u32 = 4;
 /// A hit this close makes it think again at once, though never sooner than
 /// a person could after the last time.
 const STARTLE: usize = 12;
 const REACT: u32 = 4;
-/// A new plan has to be this much better before it drops the one it has.
-const CHANGE_OF_MIND: f32 = 14.0;
+/// A new plan has to be this much better before it drops the one it has,
+/// and a little more for each step it would have to turn from it.
+const CHANGE_OF_MIND: f32 = 6.0;
+const CHANGE_OF_COURSE: f32 = 0.7;
 
 pub(crate) struct Bot {
     rand: Rand,
@@ -114,8 +161,7 @@ pub(crate) struct Bot {
     /// Beats since the last decision, and until the next.
     thought: u32,
     decide: u32,
-    /// The target it is working on.
-    target: Option<usize>,
+    goals: Goals,
     hands: Hands,
     /// Beats before it may throw another razor bomb.
     bomb_wait: u32,
@@ -135,7 +181,7 @@ impl Bot {
             thought: 0,
             // A moment to take in where it is.
             decide: 10,
-            target: None,
+            goals: Goals::default(),
             hands: Hands::default(),
             bomb_wait: 0,
         }
@@ -146,21 +192,21 @@ impl Bot {
         let ship = &game.ship.sprite;
         let field = Field::read(game);
         let frame = ship.cur_frame as i32;
-        let aim = choose_target(&field, ship, self.target);
-        self.target = aim.map(|a| a.id);
+        self.goals.update(&field, game, &mut self.rand);
+        let purpose = self.purpose(&field, ship);
 
-        if let (true, Some(aim)) = (self.aiming, aim) {
+        if let (true, Purpose::Shoot { aim, .. }) = (self.aiming, &purpose) {
             // Follow the target around, but not every last twitch of it.
             if turn_beats(self.plan.heading, aim.heading) >= 2 {
                 self.plan.heading = aim.heading;
             }
         }
-        let mut outcome = fly(&field, game, self.plan, aim);
+        let mut outcome = fly(&field, game, self.plan, &purpose);
         self.thought += 1;
         self.decide = self.decide.saturating_sub(1);
         let startled = outcome.first_hit.is_some_and(|beat| beat <= STARTLE);
         if self.decide == 0 || (startled && self.thought >= REACT) {
-            outcome = self.decide(&field, game, aim, outcome);
+            outcome = self.decide(&field, game, &purpose, outcome);
         }
 
         let near = |heading: i32| {
@@ -199,20 +245,58 @@ impl Bot {
         }
     }
 
+    /// What it is up to, in a word.
+    pub fn goal(&self) -> &'static str {
+        self.goals.now.map_or("nothing", Goal::name)
+    }
+
+    /// What the goal means for the steering right now.
+    fn purpose(&self, field: &Field, ship: &Sprite) -> Purpose {
+        let shoot = |id: usize, range: f32| {
+            goals::target(field, id).map(|t| Purpose::Shoot {
+                aim: Aim {
+                    heading: lead(t, ship),
+                    pos: t.pos,
+                    vel: t.vel,
+                },
+                range,
+            })
+        };
+        match self.goals.now {
+            Some(Goal::Attack(id)) => shoot(id, FIGHT_RANGE),
+            Some(Goal::Mine(id)) => shoot(id, MINE_RANGE),
+            Some(Goal::Collect(id)) => field
+                .goodies
+                .iter()
+                .find(|g| g.id == id)
+                .map(|g| Purpose::Reach(g.pos, g.vel)),
+            Some(Goal::Escape) => Some(Purpose::Away),
+            None => None,
+        }
+        .unwrap_or(Purpose::Drift)
+    }
+
     /// Look the field over and settle on a plan. `now` is how the current
     /// one turns out.
-    fn decide(&mut self, field: &Field, game: &Game, aim: Option<Aim>, now: Outcome) -> Outcome {
+    fn decide(&mut self, field: &Field, game: &Game, purpose: &Purpose, now: Outcome) -> Outcome {
         self.thought = 0;
         self.decide = DECIDE + self.rand.rand(DECIDE_VARY);
+        let course = self.plan.heading;
         let mut best = now;
         let mut to_beat = best.cost - CHANGE_OF_MIND;
         let headings = (0..FRAMES).step_by(2).map(|h| (h, false));
-        for (heading, aiming) in headings.chain(aim.map(|a| (a.heading, true))) {
+        let target = match purpose {
+            Purpose::Shoot { aim, .. } => Some((aim.heading, true)),
+            Purpose::Reach(pos, vel) => Some((push_toward(*pos, *vel, &game.ship.sprite), false)),
+            _ => None,
+        };
+        for (heading, aiming) in headings.chain(target) {
+            let change = turn_beats(course, heading) as f32 * CHANGE_OF_COURSE;
             for burn in BURNS {
                 let plan = Plan { heading, burn };
-                let result = fly(field, game, plan, aim);
-                if result.cost < to_beat {
-                    to_beat = result.cost;
+                let result = fly(field, game, plan, purpose);
+                if result.cost + change < to_beat {
+                    to_beat = result.cost + change;
                     best = result;
                     self.plan = plan;
                     self.aiming = aiming;
@@ -230,7 +314,9 @@ pub(crate) fn spawn_is_fair(game: &Game) -> bool {
         heading: 0,
         burn: 0,
     };
-    fly(&field, game, still, None).first_hit.is_none()
+    fly(&field, game, still, &Purpose::Drift)
+        .first_hit
+        .is_none()
         && field.threats.iter().all(|t| gap(t.pos, t.half) > 70.0)
 }
 
@@ -249,9 +335,9 @@ impl Field {
             goodies: Vec::new(),
         };
         // How a thing looks to the pilot: a threat, and a target if it can
-        // be shot (`target` is whether it is an enemy, and closed).
+        // be shot (`target` is what kind of target).
         let mut id = 0;
-        let mut see = |s: &Sprite, damage: f32, chase: f32, target: Option<(bool, bool)>| {
+        let mut see = |s: &Sprite, damage: f32, chase: f32, target: Option<Kind>| {
             id += 1;
             if !s.visible {
                 return;
@@ -270,30 +356,30 @@ impl Field {
                 chase: (chase > 0.0).then(|| (length(vel).max(2.0), chase)),
                 at_beat: None,
             });
-            if let Some((enemy, closed)) = target {
+            if let Some(kind) = target {
                 field.targets.push(Target {
                     pos: rel(s),
                     vel,
                     radius: size,
                     hp: s.hp,
-                    enemy,
-                    closed,
+                    enemy: matches!(kind, Kind::Enemy | Kind::ClosedEnemy),
+                    rock: kind == Kind::Rock,
+                    closed: kind == Kind::ClosedEnemy,
                     id,
                 });
             }
         };
 
-        let rock = Some((false, false));
         for (pool, damage) in [
             (game.rocks.big(), BIG_COLLIDE_DAMAGE),
             (game.rocks.med(), MED_COLLIDE_DAMAGE),
             (game.rocks.lit(), LIT_COLLIDE_DAMAGE),
         ] {
             for s in pool {
-                see(s, damage as f32, 0.0, rock);
+                see(s, damage as f32, 0.0, Some(Kind::Rock));
             }
         }
-        let enemy = Some((true, false));
+        let enemy = Some(Kind::Enemy);
         for s in game.gloops.pool() {
             see(s, 50.0, 1.0, enemy);
         }
@@ -308,7 +394,12 @@ impl Field {
             see(s, 100.0, 0.0, enemy);
         }
         for (i, s) in game.spikeballs.pool().iter().enumerate() {
-            see(s, 50.0, 0.0, Some((true, !game.spikeballs.is_open(i))));
+            let kind = if game.spikeballs.is_open(i) {
+                Kind::Enemy
+            } else {
+                Kind::ClosedEnemy
+            };
+            see(s, 50.0, 0.0, Some(kind));
         }
         for shots in &game.hks.shots {
             for s in shots.iter() {
@@ -317,7 +408,7 @@ impl Field {
         }
         for bombs in &game.bombers.bombs {
             for s in bombs.iter() {
-                see(s, bombs.damage as f32, 0.0, rock);
+                see(s, bombs.damage as f32, 0.0, Some(Kind::Bomb));
             }
         }
         // Ten points a beat for as long as they touch.
@@ -340,8 +431,11 @@ impl Field {
         field.goodies = game
             .goodies
             .in_play()
-            .map(|s| (rel(s), (s.x_delta, s.y_delta)))
-            .filter(|(pos, _)| length(*pos) < 350.0)
+            .map(|(id, s)| Goody {
+                pos: rel(s),
+                vel: (s.x_delta, s.y_delta),
+                id,
+            })
             .collect();
         // What could not reach the ship within the horizon can wait.
         let own = length((ship.x_delta, ship.y_delta)) + 12.0;
@@ -353,46 +447,10 @@ impl Field {
 }
 
 /// The target it is working on: which way to point, and where it is.
-#[derive(Clone, Copy)]
 struct Aim {
     heading: i32,
     pos: (f32, f32),
     vel: (f32, f32),
-    id: usize,
-}
-
-/// The enemy that is least trouble to get to, or a rock when no enemy is
-/// anywhere near a shot. It sticks with `current` unless another is clearly
-/// better.
-fn choose_target(field: &Field, ship: &Sprite, current: Option<usize>) -> Option<Aim> {
-    let frame = ship.cur_frame as i32;
-    let mut best: Option<(f32, Aim)> = None;
-    for t in &field.targets {
-        let heading = lead(t, ship);
-        let turn = turn_beats(frame, heading) as f32;
-        let mut trouble = length(t.pos) + turn * 8.0 + t.hp as f32 * 0.05;
-        if current == Some(t.id) {
-            trouble -= 70.0;
-        }
-        if t.closed {
-            trouble += 250.0;
-        }
-        if !t.enemy {
-            trouble += 200.0;
-        }
-        if best.is_none_or(|(b, _)| trouble < b) {
-            best = Some((
-                trouble,
-                Aim {
-                    heading,
-                    pos: t.pos,
-                    vel: t.vel,
-                    id: t.id,
-                },
-            ));
-        }
-    }
-    best.map(|(_, aim)| aim)
 }
 
 /// The heading whose shot meets the target. A shot carries the ship's own
@@ -410,8 +468,18 @@ fn lead(t: &Target, ship: &Sprite) -> i32 {
     heading
 }
 
+/// Which way to burn to meet something drifting: what is missing between
+/// the speed the ship has and the speed that would take it there.
+fn push_toward(pos: (f32, f32), vel: (f32, f32), ship: &Sprite) -> i32 {
+    let beats = (length(pos) / 7.0).clamp(8.0, HORIZON as f32);
+    heading_of((
+        pos.0 / beats + vel.0 - ship.x_delta,
+        pos.1 / beats + vel.1 - ship.y_delta,
+    ))
+}
+
 /// Fly one plan and see what it costs.
-fn fly(field: &Field, game: &Game, plan: Plan, aim: Option<Aim>) -> Outcome {
+fn fly(field: &Field, game: &Game, plan: Plan, purpose: &Purpose) -> Outcome {
     let ship = &game.ship.sprite;
     let mut frame = ship.cur_frame as i32;
     let (mut x, mut y) = (0.0f32, 0.0f32);
@@ -420,7 +488,8 @@ fn fly(field: &Field, game: &Game, plan: Plan, aim: Option<Aim>) -> Outcome {
     let mut chasers: Vec<(f32, f32)> = field.threats.iter().map(|t| t.pos).collect();
     let mut hit = vec![false; field.threats.len()];
     let mut near = vec![0.0f32; field.threats.len()];
-    let mut goody = f32::MAX;
+    // How near the plan comes to what it is reaching for, and when.
+    let mut closest = (f32::MAX, 0);
     let mut hp = ship.hp as f32;
     let mut first_hit = None;
     let mut cost = 0.0;
@@ -471,34 +540,63 @@ fn fly(field: &Field, game: &Game, plan: Plan, aim: Option<Aim>) -> Outcome {
         y += vy;
         frame = (frame + turn_toward(frame, plan.heading)).rem_euclid(FRAMES);
 
-        for (pos, vel) in &field.goodies {
+        if let Purpose::Reach(pos, vel) = purpose {
             let b = beat as f32;
-            goody = goody.min(length((pos.0 + vel.0 * b - x, pos.1 + vel.1 * b - y)));
+            let off = length((pos.0 + vel.0 * b - x, pos.1 + vel.1 * b - y));
+            if off < closest.0 && closest.0 > GRAB {
+                closest = (off, beat);
+            }
         }
     }
 
     cost += near.iter().sum::<f32>();
-    cost += (length((vx, vy)) - EASY_SPEED).max(0.0) * 6.0;
-    if goody < f32::MAX {
-        cost += (goody - 25.0).clamp(0.0, 250.0) * 0.25;
-    }
-    if let Some(aim) = aim {
+    // How far something will be from the ship when the plan has run.
+    let left = |pos: (f32, f32), vel: (f32, f32)| {
         let b = HORIZON as f32;
-        let to = (
-            nearest(aim.pos.0 + aim.vel.0 * b - x, WORLD_W as f32),
-            nearest(aim.pos.1 + aim.vel.1 * b - y, WORLD_H as f32),
-        );
-        let distance = length(to);
-        cost += if distance > FIGHT_RANGE {
-            (distance - FIGHT_RANGE) * 0.25
-        } else {
-            (FIGHT_RANGE - distance) * 0.15
-        };
-        // Pointing at it only matters from where a shot would reach.
-        if length(aim.pos) < SHOT_SPEED * SHOT_BEATS as f32 {
-            cost += turn_beats(plan.heading, aim.heading) as f32 * 4.0;
+        length((
+            nearest(pos.0 + vel.0 * b - x, WORLD_W as f32),
+            nearest(pos.1 + vel.1 * b - y, WORLD_H as f32),
+        ))
+    };
+    let mut top_speed = EASY_SPEED;
+    match purpose {
+        Purpose::Shoot { aim, range } => {
+            let distance = left(aim.pos, aim.vel);
+            if length(aim.pos) > FAR {
+                top_speed = TRAVEL_SPEED;
+            }
+            cost += if distance > *range {
+                (distance - range) * 0.25
+            } else {
+                (range - distance) * 0.15
+            };
+            // Pointing at it only matters from where a shot would reach.
+            if length(aim.pos) < SHOT_SPEED * SHOT_BEATS as f32 {
+                cost += turn_beats(plan.heading, aim.heading) as f32 * 3.5;
+            }
         }
+        Purpose::Reach(pos, vel) => {
+            if length(*pos) > FAR / 2.0 {
+                top_speed = TRAVEL_SPEED;
+            }
+            // Sooner is better, or it would always be about to get there. A
+            // plan that misses is worth where it ends up, or drifting off
+            // would cost no more than turning back.
+            cost += closest.1 as f32 * 0.8;
+            if closest.0 > GRAB {
+                cost += 10.0 + closest.0 * 0.3 + left(*pos, *vel) * 0.35;
+            }
+        }
+        Purpose::Away => {
+            top_speed = TRAVEL_SPEED;
+            for t in field.targets.iter().filter(|t| t.enemy) {
+                cost += (450.0 - left(t.pos, t.vel)).max(0.0) * 0.15;
+            }
+        }
+        Purpose::Drift => {}
     }
+    let speed = length((vx, vy));
+    cost += (speed - top_speed).max(0.0) * 6.0 + (MIN_SPEED - speed).max(0.0) * 9.0;
     Outcome { cost, first_hit }
 }
 

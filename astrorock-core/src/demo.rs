@@ -280,6 +280,10 @@ impl Game {
         let turn = self.keys.right as i32 - self.keys.left as i32;
         (turn, self.keys.thrust, self.keys.fire)
     }
+    /// What the demo's pilot is up to, in a word.
+    pub fn pilot_goal(&self) -> &'static str {
+        self.demo_run.as_ref().map_or("nothing", |r| r.pilot.goal())
+    }
     pub fn enemies_left(&self) -> u32 {
         self.enemies_alive()
     }

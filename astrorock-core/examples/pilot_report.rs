@@ -20,6 +20,8 @@ struct Run {
     shots: u32,
     /// Presses nobody would make: a turn or a burn let go within two beats.
     flickers: u32,
+    /// How many things it set out to do, one after another.
+    goals: u32,
 }
 
 fn play(level: u32, seed: u32) -> Run {
@@ -27,12 +29,17 @@ fn play(level: u32, seed: u32) -> Run {
     game.start_demo(level, seed);
     let (mut beats, mut turns, mut thrusts, mut shots, mut flickers) = (0, 0, 0, 0, 0);
     let (mut ships_lost, mut alive) = (0, true);
+    let (mut goals, mut goal) = (0, "");
     let mut last = (0, false, false);
     let (mut turn_held, mut thrust_held) = (0, 0);
     while game.demo_run_beat() {
         beats += 1;
         ships_lost += u32::from(alive && !game.ship_visible());
         alive = game.ship_visible();
+        if game.pilot_goal() != goal {
+            goal = game.pilot_goal();
+            goals += 1;
+        }
         let now = game.keys_held();
         if now.0 != last.0 {
             flickers += u32::from(last.0 != 0 && turn_held <= 1);
@@ -58,6 +65,7 @@ fn play(level: u32, seed: u32) -> Run {
         thrusts,
         shots,
         flickers,
+        goals,
     }
 }
 
@@ -99,7 +107,7 @@ fn main() {
         let time: f32 = seconds.iter().sum();
         println!(
             "{name:>9}  {:5.1} {:5.1} {:5.1}  ships lost {:.2}  cleared {:3.0}%  score {:5.0}  \
-             a second: {:.1} turns {:.1} burns {:.1} shots {:.2} flickers",
+             a second: {:.1} turns {:.1} burns {:.1} shots {:.2} flickers  {:.1}s a goal",
             seconds[n / 10],
             seconds[n / 2],
             seconds[n * 9 / 10],
@@ -110,6 +118,7 @@ fn main() {
             total(|r| r.thrusts) / time,
             total(|r| r.shots) / time,
             total(|r| r.flickers) / time,
+            time / total(|r| r.goals),
         );
     };
     println!("           seconds: 10th, median, 90th percentile");

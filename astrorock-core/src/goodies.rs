@@ -187,8 +187,22 @@ impl Goodies {
     }
 
     /// The goodies in play, for the computer pilot.
-    pub(crate) fn in_play(&self) -> impl Iterator<Item = &Sprite> {
-        self.pools.iter().flatten().filter(|s| s.visible)
+    /// Each comes with which one it is, the same from beat to beat.
+    pub(crate) fn in_play(&self) -> impl Iterator<Item = (usize, &Sprite)> {
+        self.pools
+            .iter()
+            .flatten()
+            .enumerate()
+            .filter(|(_, s)| s.visible)
+    }
+
+    /// Put one power-up in play, for the pilot's tests.
+    #[cfg(test)]
+    pub(crate) fn place(&mut self, x: f32, y: f32, x_delta: f32, y_delta: f32) {
+        let s = &mut self.pools[SHIELD][0];
+        s.visible = true;
+        (s.x_pos, s.y_pos) = (x, y);
+        (s.x_delta, s.y_delta) = (x_delta, y_delta);
     }
 
     /// `GoodiesCheck` — same order as draw.

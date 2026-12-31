@@ -105,3 +105,73 @@ fn a_demo_repeats_only_when_its_world_does() {
     assert_eq!(fly_demo(8, 5), fly_demo(8, 5));
     assert_ne!(fly_demo(8, 5), fly_demo(8, 6));
 }
+
+/// The goals of a demo in order, each with how many beats it lasted.
+fn goals_of(level: u32, seed: u32) -> Vec<(&'static str, u32)> {
+    let mut game = Game::new(None);
+    game.start_demo(level, seed);
+    let mut goals: Vec<(&'static str, u32)> = Vec::new();
+    while game.demo_run_beat() {
+        let goal = game.pilot_goal();
+        match goals.last_mut() {
+            Some((last, beats)) if *last == goal => *beats += 1,
+            _ => goals.push((goal, 1)),
+        }
+    }
+    goals
+}
+
+#[test]
+fn it_sticks_to_what_it_is_doing() {
+    let goals: Vec<_> = [(6, 1), (12, 2), (20, 3), (27, 4), (30, 5), (44, 6)]
+        .into_iter()
+        .flat_map(|(level, seed)| goals_of(level, seed))
+        .collect();
+    let beats: u32 = goals.iter().map(|(_, beats)| beats).sum();
+    let mean = beats as f32 / goals.len() as f32 / 30.0;
+    assert!(
+        mean > 1.5,
+        "changes its mind every {mean} seconds: {goals:?}"
+    );
+    // Between them they show the whole game.
+    for goal in ["attack", "mine", "collect", "escape"] {
+        assert!(goals.iter().any(|(g, _)| *g == goal), "never {goal}");
+    }
+}
+
+/// A world with nothing in it but the ship and what a test adds.
+fn empty_space() -> Game {
+    let mut game = Game::new(None);
+    game.start_demo(0, 1);
+    game.rocks = crate::rocks::Rocks::none();
+    game.gloops = crate::gloops::Gloops::new();
+    game.hks = crate::hks::Hks::new();
+    game.bombers = crate::bombers::Bombers::new();
+    game.spikeballs = crate::spikeballs::SpikeBalls::new();
+    game.fastdeaths = crate::fastdeaths::FastDeaths::new();
+    game.speaker.sprite.visible = false;
+    game
+}
+
+#[test]
+fn it_fetches_a_power_up_even_one_it_is_flying_away_from() {
+    for (at, drift) in [
+        ((200.0, 0.0), (0.0, 0.0)),
+        ((0.0, 180.0), (2.0, 1.0)),
+        ((-150.0, -150.0), (-3.0, 2.0)),
+    ] {
+        let mut game = empty_space();
+        // Coasting the other way: it has to turn round and come back.
+        game.ship.sprite.x_delta = -at.0 / 30.0;
+        game.ship.sprite.y_delta = -at.1 / 30.0;
+        let (x, y) = (game.ship.sprite.x_pos, game.ship.sprite.y_pos);
+        game.goodies.place(x + at.0, y + at.1, drift.0, drift.1);
+        let mut pilot = Bot::new(1);
+        let took = (0..300).find(|_| {
+            game.keys = pilot.think(&game);
+            game.sim_beat(Game::clip());
+            game.goodies.in_play().count() == 0
+        });
+        assert!(took.is_some_and(|t| t < 150), "{at:?}: {took:?}");
+    }
+}
