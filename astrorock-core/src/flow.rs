@@ -199,7 +199,7 @@ impl Game {
                 self.inter
                     .update_slide(on_screen.width(), on_screen.height());
             }
-            self.sim_beat(clip);
+            self.player_beat(clip);
         } else if self.enter_pressed || self.inter.raising == 0 || self.inter.total_bonus == 0 {
             // Skip or done: bank the remainder and play on
             // (`ResetIntermisionInfo` on the way out).
@@ -228,6 +228,7 @@ impl Game {
 mod tests {
     use super::*;
     use crate::game::{NUM_START_SHIPS, SCREEN_H, SCREEN_W};
+    use crate::smooth::Look;
     use agg_gui::event::Key;
 
     /// Step the simulation n beats (33.4ms each).
@@ -283,21 +284,16 @@ mod tests {
         let _ = step(&mut g, now, 1);
         assert!(g.ship.sprite.visible);
 
-        // The ship composes onto the screen at the play-field center.
+        // It is drawn over the center of the play field.
         g.compose();
-        let cy = (SCREEN_H - g.statbar.height()) / 2;
-        let mut ship_pixels = 0;
-        for y in (cy - 30)..(cy + 30) {
-            for x in (SCREEN_W / 2 - 30)..(SCREEN_W / 2 + 30) {
-                if g.screen().get(x, y) != 0 {
-                    ship_pixels += 1;
-                }
-            }
-        }
-        assert!(
-            ship_pixels > 50,
-            "ship not visible at center: {ship_pixels}"
+        let hull = g.placed().into_iter().find(|p| p.look == Look::Red);
+        let hull = hull.expect("no ship drawn");
+        let (x, y) = (
+            hull.left + hull.art.hot_x as f64,
+            hull.top + hull.art.hot_y as f64,
         );
+        assert_eq!(x, SCREEN_W as f64 / 2.0);
+        assert_eq!(y, (SCREEN_H - g.statbar.height()) as f64 / 2.0);
     }
 
     #[test]

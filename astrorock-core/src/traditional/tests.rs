@@ -1,5 +1,5 @@
-use super::smooth::Look;
 use super::*;
+use crate::smooth::Look;
 
 fn game() -> (Traditional, Events) {
     (Traditional::new(7), Events::new())
@@ -77,6 +77,42 @@ fn what_moves_is_drawn_between_pixels_and_between_beats() {
 }
 
 const HINT: u32 = 10_000;
+
+#[test]
+fn the_ship_turns_to_any_heading_and_shoots_that_way() {
+    let (mut g, mut ev) = alone();
+    // The stick, between two pictures.
+    step(&mut g, &mut ev, 1);
+    g.beat(hold(true, false), Some(4.4), &mut ev);
+    assert_eq!(g.ship.cur_frame, 4.4);
+    let hull = &g.placed(0.0)[0];
+    assert!((hull.turn - 4.5).abs() < 1e-3, "{}", hull.turn);
+    let shot = &g.shots[0].sprite;
+    let way = shot.x_delta.atan2(-shot.y_delta).to_degrees();
+    assert!((way - 4.4 * 11.25).abs() < 1.0, "{way}");
+
+    // A key held for part of a beat, past straight up.
+    g.ship.cur_frame = 0.0;
+    let turn = -0.5;
+    g.beat(
+        ShipInputs {
+            turn,
+            ..Default::default()
+        },
+        None,
+        &mut ev,
+    );
+    assert_eq!(g.ship.cur_frame, 31.625);
+}
+
+#[test]
+fn explosions_light_up_what_they_are_in_front_of() {
+    let (mut g, mut ev) = alone();
+    g.add_rock(RockSize::Big, (100.0, 100.0), (0.0, 0.0));
+    g.explosions.play_explo(100, 100, &g.world, &mut ev);
+    let looks: Vec<Look> = g.placed(0.0).iter().map(|p| p.look).collect();
+    assert_eq!(looks, [Look::Red, Look::Plain, Look::Glow]);
+}
 
 #[test]
 fn rocks_split_twice_and_pay_20_50_100() {

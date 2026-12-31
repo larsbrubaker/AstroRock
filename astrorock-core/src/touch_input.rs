@@ -9,6 +9,7 @@
 //! entirely (`sim_beat` gates on the Demo state).
 
 use crate::game::{Game, Screen};
+use crate::turning;
 
 /// Held state of the on-screen touch buttons (and gamepad buttons —
 /// both merge into the same lane).
@@ -58,12 +59,11 @@ impl Game {
 
     /// Apply the tilt/joystick heading: the ship SNAPS to the stick
     /// direction (instant, by request — incremental chase felt
-    /// confusing in play). Rounded to a whole rotation frame so the
-    /// sprite and the shot direction agree.
+    /// confusing in play).
     pub(crate) fn apply_tilt_heading(&mut self) {
         if let Some(target) = self.tilt_target {
             if self.ship.sprite.visible {
-                self.ship.sprite.cur_frame = target.round() % 32.0;
+                self.ship.sprite.cur_frame = turning::wrap(target);
             }
         }
     }
@@ -96,6 +96,14 @@ mod tests {
         g.set_tilt(None);
         g.apply_tilt_heading();
         assert_eq!(g.ship.sprite.cur_frame, 24.0);
+
+        // It points exactly where the stick does, between two pictures too.
+        g.set_tilt(Some((30.0, -20.0)));
+        g.apply_tilt_heading();
+        let want = 30.0f32.atan2(20.0) / std::f32::consts::TAU * 32.0;
+        assert!((g.ship.sprite.cur_frame - want).abs() < 1e-3);
+        g.set_tilt(Some((-30.0, 0.0)));
+        g.apply_tilt_heading();
 
         // An invisible (dead) ship never snaps.
         g.ship.sprite.visible = false;

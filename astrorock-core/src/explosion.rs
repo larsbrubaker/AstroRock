@@ -10,7 +10,6 @@
 //! considers even slots 0, 2, 4, … 14.
 
 use crate::events::{Events, GameEvent};
-use crate::frame::Frame;
 use crate::rand::Rand;
 use crate::rect::Rect;
 use crate::sequence;
@@ -84,13 +83,6 @@ impl Explosions {
         }
     }
 
-    /// `ExplosionsDraw` (radar plotting arrives with the radar caller).
-    pub fn draw(&self, world: &VirtualFrame, screen: &mut Frame) {
-        for s in &self.pool {
-            s.draw(world, screen);
-        }
-    }
-
     /// `ExplosionsCheck`.
     pub fn check(&self) -> f32 {
         let mut sum = 0.0f32;
@@ -100,6 +92,7 @@ impl Explosions {
         sum
     }
 
+    /// Every slot, showing or not. They are drawn as pictures.
     pub fn iter(&self) -> impl Iterator<Item = &Sprite> {
         self.pool.iter()
     }

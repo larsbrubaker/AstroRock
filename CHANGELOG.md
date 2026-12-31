@@ -12,6 +12,14 @@
   Its saucers are gloops, and everything that moves is drawn at its exact
   position on every frame of the display, not at whole pixels 30 times a
   second.
+- The ship points anywhere, in both games, not only at the 32 angles its
+  pictures were drawn at. The nearest picture is turned the rest of the
+  way, with its flame and shield. A turn key turns the ship as fast as
+  before, for just as long as it is down; the stick points it exactly.
+  Shots and thrust go where it points. Demos still turn by whole pictures.
+- Explosions add their light to what is behind them, in both games. On
+  black they look as they did; over rocks, ships and each other they glow.
+- Built on agg-gui 0.11.
 - A key no longer stays down by itself. What a demo's pilot was holding
   carried over into the next game, and a release was lost when the window
   lost the keyboard, when Shift or Option changed the key's character

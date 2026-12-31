@@ -288,9 +288,7 @@ impl Widget for TitleScreen {
             dh,
         );
 
-        if let Some(run) = self.game.traditional_on_screen() {
-            run.paint(ctx, layout.game, self.game.ahead, &self.game.palette);
-        }
+        self.game.paint_pictures(ctx, layout.game);
 
         // Touch controls draw LAST — the translucent plates sit on
         // top of the playfield they may overlap.

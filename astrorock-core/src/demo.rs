@@ -188,7 +188,7 @@ impl Game {
         if finished {
             run.left = run.left.min(LAST_LOOK_BEATS + FADE_OUT_BEATS);
         }
-        self.sim_beat(Self::clip());
+        self.whole_frame_beat();
         let over = run.left == 0;
         self.demo_run = Some(run);
         !over
@@ -209,6 +209,13 @@ impl Game {
         self.menu_fade = FADE_IN_BEATS;
     }
 
+    /// `sim_beat` as the original ran it: a turn key that is down turns the
+    /// ship one whole frame. The recordings and the pilot count on it.
+    pub(crate) fn whole_frame_beat(&mut self) {
+        let turn = self.keys.right as i32 - self.keys.left as i32;
+        self.sim_beat(Self::clip(), turn as f32);
+    }
+
     /// One `STATE_PLAYINGDEMO` beat of a recording: refresh the held keys from the
     /// recording only while the ship is visible (`CheckControls`
     /// keeps the stale flags otherwise), then run `AdvanceFrames`.
@@ -217,7 +224,7 @@ impl Game {
         if self.ship.sprite.visible {
             self.keys = keys_from_flags(flags);
         }
-        self.sim_beat(Self::clip());
+        self.whole_frame_beat();
         // Headless runs have no sink; don't let events pile up.
         if self.audio.is_none() {
             for _ in self.events.drain() {}

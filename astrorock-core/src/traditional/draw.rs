@@ -7,8 +7,7 @@ use std::rc::Rc;
 
 use agg_gui::draw_ctx::DrawCtx;
 
-use super::smooth::{place_wrapped, Look, Looks, Pictures, Placed};
-use super::{ShipState, Traditional};
+use super::{screen_rect, ShipState, Traditional};
 use crate::assets;
 use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
@@ -16,7 +15,9 @@ use crate::game::{SCREEN_H, SCREEN_W};
 use crate::palette::Palette;
 use crate::rand::Rand;
 use crate::sequence::{self, FrameSequence};
+use crate::smooth::{place_wrapped, Look, Looks, Pictures, Placed};
 use crate::sprite::Sprite;
+use crate::turning;
 
 const NUM_STARS: usize = 40;
 const STAR_COLOR: u8 = 15;
@@ -89,16 +90,24 @@ impl Traditional {
     pub(super) fn placed(&self, ahead: f32) -> Vec<Placed<'_>> {
         let d = &self.drawing;
         let mut out = Vec::new();
-        let mut place = |sprite: &Sprite, art, look, scale| {
+        let mut place_turned = |sprite: &Sprite, art, look, scale, turn| {
             if sprite.visible {
                 let x = sprite.x_pos + sprite.x_delta * ahead;
                 let y = sprite.y_pos + sprite.y_delta * ahead;
-                place_wrapped(&mut out, art, look, scale, x as f64, y as f64);
+                let picture = Placed::at(art, look, scale, x as f64, y as f64);
+                place_wrapped(&mut out, picture.turned(turn));
             }
         };
-        for sprite in self.explosions.iter().filter(|s| s.visible) {
-            place(sprite, sprite.current_art(), Look::Plain, 1.0);
+        let (heading, turn) = turning::nearest(turning::shown(&self.ship, ahead));
+        let hull = &d.ship.frames[heading];
+        place_turned(&self.ship, hull, Look::Red, 0.5, turn);
+        if self.thrusting {
+            let flame = &d.flames[self.beats as usize % d.flames.len()];
+            place_turned(&self.ship, &flame.frames[heading], Look::Plain, 0.5, turn);
         }
+        let mut place = |sprite: &Sprite, art, look, scale| {
+            place_turned(sprite, art, look, scale, 0.0);
+        };
         for rock in &self.rocks {
             place(&rock.sprite, rock.sprite.current_art(), Look::Plain, 1.0);
         }
@@ -112,20 +121,16 @@ impl Traditional {
             let art = frame_of(&self.art.big_saucer, &saucer.sprite);
             place(&saucer.sprite, art, Look::Plain, scale);
         }
-        place(&self.ship, frame_of(&d.ship, &self.ship), Look::Red, 0.5);
-        if self.thrusting {
-            let flame = &d.flames[self.beats as usize % d.flames.len()];
-            place(&self.ship, frame_of(flame, &self.ship), Look::Plain, 0.5);
+        // Last, to light up whatever they are in front of.
+        for sprite in self.explosions.iter().filter(|s| s.visible) {
+            place(sprite, sprite.current_art(), Look::Glow, 1.0);
         }
         if let ShipState::GameOver(_) = self.state {
-            let art = &d.game_over;
-            out.push(Placed {
-                art,
-                look: Look::Overlay,
-                left: ((SCREEN_W - art.width) / 2) as f64,
-                top: ((SCREEN_H - art.height) / 2) as f64,
-                scale: 1.0,
-            });
+            out.push(Placed::centered(
+                &d.game_over,
+                Look::Overlay,
+                &screen_rect(),
+            ));
         }
         out
     }
@@ -144,8 +149,14 @@ impl Traditional {
             red: &d.red,
             overlay: &d.overlay,
         };
-        d.pictures
-            .paint(ctx, game, &self.placed(ahead), &looks, palette);
+        d.pictures.paint(
+            ctx,
+            game,
+            &screen_rect(),
+            &self.placed(ahead),
+            &looks,
+            palette,
+        );
     }
 
     fn draw_status(&self, screen: &mut Frame) {

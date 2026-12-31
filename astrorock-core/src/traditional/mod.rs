@@ -19,7 +19,6 @@
 mod draw;
 mod flow;
 mod saucer;
-mod smooth;
 
 use std::rc::Rc;
 
@@ -35,6 +34,7 @@ use crate::rocks::split_velocity;
 use crate::sequence::{self, FrameSequence};
 use crate::shots::ShotTier;
 use crate::sprite::Sprite;
+use crate::turning;
 use crate::virtual_frame::VirtualFrame;
 
 use saucer::Saucer;
@@ -167,6 +167,7 @@ impl Traditional {
 
         let mut ship = Sprite::new();
         ship.set_sequence(sequence::ship().half_size());
+        ship.heading = true;
         let art = Art {
             rocks: [
                 sequence::ast_big(),
@@ -299,13 +300,9 @@ impl Traditional {
 
     fn fly(&mut self, inputs: ShipInputs, heading: Option<f32>) {
         let ship = &mut self.ship;
-        ship.frame_advance = match (inputs.left, inputs.right) {
-            (true, false) => -TURN_RATE,
-            (false, true) => TURN_RATE,
-            _ => 0.0,
-        };
-        if let Some(frame) = heading {
-            ship.cur_frame = frame.round() % 32.0;
+        ship.frame_advance = inputs.turn * TURN_RATE;
+        if let Some(heading) = heading {
+            ship.cur_frame = turning::wrap(heading);
         }
         if inputs.thrust {
             let (x, y) = facing(ship);
@@ -321,6 +318,7 @@ impl Traditional {
             ship.y_delta *= MAX_SPEED / speed;
         }
         let _ = ship.update(&screen_rect(), &mut self.rand);
+        ship.cur_frame = turning::wrap(ship.cur_frame);
     }
 
     fn fire(&mut self, events: &mut Events) {
@@ -525,9 +523,9 @@ impl Traditional {
     }
 }
 
-/// Unit vector of a sprite's facing (32 frames, 0 = up, clockwise).
+/// Unit vector of a sprite's facing.
 fn facing(sprite: &Sprite) -> (f32, f32) {
-    let angle = (sprite.cur_frame as i32 * 360 / 32) as u32;
+    let angle = turning::degrees(sprite.cur_frame);
     (fixed_trig::sin_d(angle), -fixed_trig::cos_d(angle))
 }
 

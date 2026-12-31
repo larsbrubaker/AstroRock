@@ -169,7 +169,7 @@ fn it_fetches_a_power_up_even_one_it_is_flying_away_from() {
         let mut pilot = Bot::new(1);
         let took = (0..300).find(|_| {
             game.keys = pilot.think(&game);
-            game.sim_beat(Game::clip());
+            game.whole_frame_beat();
             game.goodies.in_play().count() == 0
         });
         assert!(took.is_some_and(|t| t < 150), "{at:?}: {took:?}");

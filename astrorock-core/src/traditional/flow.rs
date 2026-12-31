@@ -23,9 +23,9 @@ impl Game {
             return;
         }
         let (keys, touch) = (self.keys, self.touch);
+        let turn = self.turn_keys.take_beat();
         let inputs = ShipInputs {
-            left: keys.left || touch.left,
-            right: keys.right || touch.right,
+            turn,
             thrust: keys.thrust || touch.thrust,
             shield: keys.shield || touch.shield,
             fire: keys.fire || touch.fire,
