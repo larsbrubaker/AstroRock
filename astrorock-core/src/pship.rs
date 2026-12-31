@@ -14,12 +14,13 @@ use crate::events::{Events, GameEvent};
 use crate::explosion::Explosions;
 use crate::fixed_trig;
 use crate::frame::Frame;
+use crate::play_pictures::NUM_THRUSTS;
 use crate::rand::Rand;
 use crate::rect::Rect;
 use crate::sequence;
 use crate::shots::{ShotTier, Shots};
 use crate::sprite::Sprite;
-use crate::thrust::Thrust;
+use crate::turning;
 use crate::virtual_frame::VirtualFrame;
 
 const ACCELERATION: f32 = 1.2;
@@ -38,8 +39,9 @@ pub const SUPER_SHOTS: usize = 2;
 /// Pressed-key snapshot for one update (`SetInputs`).
 #[derive(Clone, Copy, Default)]
 pub struct ShipInputs {
-    pub left: bool,
-    pub right: bool,
+    /// How far to turn this beat: -1 is one rotation frame to the left, 1 one
+    /// to the right.
+    pub turn: f32,
     pub thrust: bool,
     pub shield: bool,
     pub fire: bool,
@@ -62,8 +64,8 @@ pub struct PlayerShip {
     pub num_power_shots: u32,
     pub num_super_shots: u32,
     pub frag_count: u32,
-    cur_thrust: usize,
-    num_thrust: usize,
+    /// The flame picture showing.
+    pub(crate) cur_thrust: usize,
     pub thrusting: bool,
     firing: bool,
     bomb_away: bool,
@@ -71,7 +73,6 @@ pub struct PlayerShip {
     key_thrust: bool,
     key_shield: bool,
     key_bombs: bool,
-    shield_sprite: Sprite,
 }
 
 impl PlayerShip {
@@ -93,17 +94,9 @@ impl PlayerShip {
         let mut sprite = Sprite::new();
         sprite.set_sequence(sequence::ship());
         sprite.frame_advance = 0.0;
+        sprite.heading = true;
         sprite.x_pos = 320.0;
         sprite.y_pos = 240.0;
-        // `ShipBlit[0]` (players.cpp): the local player's hull draws
-        // through the rPlrRedPal recolor; the stat bar's extra-ship
-        // icons use the same table.
-        sprite.blit = crate::sprite::SpriteBlit::RemapSource(std::rc::Rc::new(
-            crate::assets::remap_table(crate::assets::PLRRED_PAL),
-        ));
-
-        let mut shield_sprite = Sprite::new();
-        shield_sprite.set_sequence(sequence::shield());
 
         Self {
             sprite,
@@ -122,7 +115,6 @@ impl PlayerShip {
             num_super_shots: 0,
             frag_count: 0,
             cur_thrust: 0,
-            num_thrust: crate::thrust::NUM_THRUSTS,
             thrusting: false,
             firing: false,
             bomb_away: false,
@@ -130,7 +122,6 @@ impl PlayerShip {
             key_thrust: false,
             key_shield: false,
             key_bombs: false,
-            shield_sprite,
         }
     }
 
@@ -165,13 +156,7 @@ impl PlayerShip {
 
     /// `SetInputs` — rotation from left/right, latch the buttons.
     pub fn set_inputs(&mut self, inputs: ShipInputs) {
-        self.sprite.frame_advance = if inputs.left && !inputs.right {
-            -1.0
-        } else if inputs.right && !inputs.left {
-            1.0
-        } else {
-            0.0
-        };
+        self.sprite.frame_advance = inputs.turn;
         self.key_fire = inputs.fire;
         self.key_thrust = inputs.thrust;
         self.key_shield = inputs.shield;
@@ -204,7 +189,7 @@ impl PlayerShip {
 
         if self.key_thrust && self.sprite.visible {
             self.thrusting = true;
-            let angle = ((self.sprite.cur_frame as i32 * 360) / 32) as u32;
+            let angle = turning::degrees(self.sprite.cur_frame);
             self.sprite.y_delta -= fixed_trig::cos_d(angle) * ACCELERATION;
             self.sprite.x_delta += fixed_trig::sin_d(angle) * ACCELERATION;
         } else {
@@ -217,6 +202,7 @@ impl PlayerShip {
         self.sprite.y_delta *= FRICTION;
 
         let _ = self.sprite.update(clip, rand);
+        self.sprite.cur_frame = turning::wrap(self.sprite.cur_frame);
 
         if self.switch_shots {
             // Can't fire while switching guns.
@@ -290,35 +276,13 @@ impl PlayerShip {
         self.shots[self.cur_shots].fire(&self.sprite, self.num_spreads != 0, events)
     }
 
-    /// `CPlayerShip::Draw` — shots, bombs, shield halo, hull, thrust.
-    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, thrust: &mut Thrust) {
+    /// `CPlayerShip::Draw`, the half on the indexed screen: shots and bombs.
+    /// The shield, hull and flame follow as pictures (play_pictures.rs).
+    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame) {
         self.shots[self.cur_shots].draw(world, screen);
         self.bombs.draw(world, screen);
-
-        if self.sprite.visible {
-            if self.shield_on {
-                self.shield_sprite.x_pos = self.sprite.x_pos;
-                self.shield_sprite.y_pos = self.sprite.y_pos;
-                self.shield_sprite.cur_frame = self.sprite.cur_frame;
-                self.shield_sprite.draw(world, screen);
-            }
-
-            self.sprite.draw(world, screen);
-
-            if self.thrusting {
-                self.cur_thrust += 1;
-                if self.cur_thrust >= self.num_thrust {
-                    self.cur_thrust = 0;
-                }
-                thrust.draw(
-                    world,
-                    screen,
-                    self.sprite.cur_frame as i32,
-                    self.cur_thrust,
-                    self.sprite.x_pos as i32,
-                    self.sprite.y_pos as i32,
-                );
-            }
+        if self.sprite.visible && self.thrusting {
+            self.cur_thrust = (self.cur_thrust + 1) % NUM_THRUSTS;
         }
     }
 

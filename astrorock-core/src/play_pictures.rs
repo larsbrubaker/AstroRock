@@ -1,0 +1,288 @@
+//! # The ship and the explosions over the play field (modern)
+//!
+//! `compose` draws the 1997 screen without them, and the window puts them on
+//! top as pictures (smooth.rs): the ship and all that turns with it at its
+//! exact heading (turning.rs), and the explosions as light added to whatever
+//! they are in front of. They stay on whole pixels, as the world around them
+//! does. The plates that cover the play field come after them.
+
+use std::rc::Rc;
+
+use agg_gui::draw_ctx::DrawCtx;
+
+use crate::assets;
+use crate::game::{Game, Screen};
+use crate::sequence::{self, FrameSequence};
+use crate::smooth::{Look, Looks, Pictures, Placed};
+use crate::sprite::Sprite;
+use crate::turning;
+
+/// Pictures in the thrust flame's flicker.
+pub(crate) const NUM_THRUSTS: usize = 5;
+
+pub(crate) struct PlayPictures {
+    /// Kept here and not borrowed from the ship, which every game replaces:
+    /// `made` goes by the art's address.
+    hull: Rc<FrameSequence>,
+    shield: Rc<FrameSequence>,
+    flames: [Rc<FrameSequence>; NUM_THRUSTS],
+    /// `ShipBlit[0]` (players.cpp): the local player's hull is recolored by
+    /// `rPlrRedPal`, like the stat bar's extra-ship icons.
+    red: [u8; 256],
+    made: Pictures,
+}
+
+impl PlayPictures {
+    pub fn new() -> Self {
+        Self {
+            hull: sequence::ship(),
+            shield: sequence::shield(),
+            flames: [
+                sequence::thrust0(),
+                sequence::thrust1(),
+                sequence::thrust2(),
+                sequence::thrust3(),
+                sequence::thrust4(),
+            ],
+            red: assets::remap_table(assets::PLRRED_PAL),
+            made: Pictures::default(),
+        }
+    }
+}
+
+impl Game {
+    /// Draw what the composed screen leaves to the window, over the game
+    /// surface at `game` (x, y, w, h; y up).
+    pub(crate) fn paint_pictures(&self, ctx: &mut dyn DrawCtx, game: (f64, f64, f64, f64)) {
+        ctx.save();
+        // The composed screen under them is as much darker in a fade.
+        ctx.set_global_alpha(self.brightness() as f64);
+        if let Some(run) = self.traditional_on_screen() {
+            run.paint(ctx, game, self.ahead, &self.palette);
+        } else {
+            let looks = Looks {
+                red: &self.pictures.red,
+                overlay: &self.transred,
+            };
+            // The play field, or what the level's closing iris leaves of it.
+            let field = self.world.on_screen_rect;
+            let placed = self.placed();
+            self.pictures
+                .made
+                .paint(ctx, game, &field, &placed, &looks, &self.palette);
+        }
+        ctx.restore();
+    }
+
+    /// The full game's pictures, back to front.
+    pub(crate) fn placed(&self) -> Vec<Placed<'_>> {
+        let iris = self.state == Screen::Intermission && self.inter.close_level > 0;
+        let flying = iris || matches!(self.state, Screen::Playing | Screen::Demo);
+        let mut out = Vec::new();
+        if !flying && self.state != Screen::GameOver {
+            return out;
+        }
+        let at = |sprite: &Sprite, art, look| {
+            let (x, y) = (sprite.x_pos as i32, sprite.y_pos as i32);
+            let (x, y) = self.world.map_to_screen(x, y);
+            Placed::at(art, look, 1.0, x as f64, y as f64)
+        };
+        let ship = &self.ship;
+        if flying && ship.sprite.visible {
+            let (frame, turn) = turning::nearest(turning::shown(&ship.sprite, self.ahead));
+            if ship.shield_on {
+                let art = &self.pictures.shield.frames[frame];
+                out.push(at(&ship.sprite, art, Look::Plain).turned(turn));
+            }
+            let art = &self.pictures.hull.frames[frame];
+            out.push(at(&ship.sprite, art, Look::Red).turned(turn));
+            if ship.thrusting {
+                let art = &self.pictures.flames[ship.cur_thrust].frames[frame];
+                out.push(at(&ship.sprite, art, Look::Plain).turned(turn));
+            }
+        }
+        for boom in self.explosions.iter().filter(|s| s.visible) {
+            out.push(at(boom, boom.current_art(), Look::Glow));
+        }
+        // `pScreen->Blit(art, centered on OnScreenRect, &RedBlit)`.
+        let plate = match self.state {
+            Screen::Playing if self.need_add_player => Some(&self.press_enter),
+            Screen::GameOver => Some(&self.endgame),
+            _ => None,
+        };
+        if let Some(art) = plate {
+            out.push(Placed::centered(art, Look::Overlay, &self.on_screen()));
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::{SCREEN_H, SCREEN_W};
+    use crate::menu::MenuAction;
+    use crate::rect::Rect;
+    use agg_gui::event::Key;
+    use agg_gui::{Framebuffer, GfxCtx};
+
+    /// A game with the ship alone in front of nothing.
+    fn alone() -> Game {
+        let mut g = Game::new(None);
+        g.handle_menu_action(MenuAction::StartGame { level: 0 });
+        g.need_add_player = false;
+        g.ship.sprite.visible = true;
+        g.ship.thrusting = false;
+        g.ship.shield_on = false;
+        g.ship.sprite.frame_advance = 0.0;
+        g.explosions.reset();
+        g.compose();
+        g
+    }
+
+    /// The pictures at 640x480 over `behind`, as (r, g, b) by x and y down.
+    fn painted(g: &Game, behind: agg_gui::Color) -> impl Fn(i32, i32) -> [u8; 3] {
+        let mut fb = Framebuffer::new(SCREEN_W as u32, SCREEN_H as u32);
+        {
+            let mut ctx = GfxCtx::new(&mut fb);
+            ctx.clear(behind);
+            let whole = (0.0, 0.0, SCREEN_W as f64, SCREEN_H as f64);
+            g.paint_pictures(&mut ctx, whole);
+        }
+        let pixels = fb.pixels().to_vec();
+        move |x, y| {
+            let i = (((SCREEN_H - 1 - y) * SCREEN_W + x) * 4) as usize;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        }
+    }
+
+    #[test]
+    fn the_ship_shows_at_headings_between_its_pictures() {
+        let mut g = alone();
+        let looks_at = |g: &mut Game, heading| {
+            g.ship.sprite.cur_frame = heading;
+            let placed = g.placed();
+            (placed[0].turn, placed[0].art as *const _ as usize)
+        };
+        assert_eq!(looks_at(&mut g, 4.0).0, 0.0);
+        let (turn, low) = looks_at(&mut g, 4.4);
+        assert!((turn - 4.5).abs() < 1e-3);
+        let (turn, high) = looks_at(&mut g, 4.6);
+        assert!((turn + 4.5).abs() < 1e-3);
+        assert_ne!(low, high);
+
+        // On the screen it really comes round, a bit with each step.
+        let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
+        let pictures: Vec<_> = [4.0, 4.25, 4.5, 4.75, 5.0]
+            .iter()
+            .map(|&h| {
+                g.ship.sprite.cur_frame = h;
+                let at = painted(&g, black);
+                let mut all = Vec::new();
+                for y in 150..240 {
+                    all.extend((270..370).flat_map(|x| at(x, y)));
+                }
+                all
+            })
+            .collect();
+        for pair in pictures.windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+    }
+
+    #[test]
+    fn the_ship_turns_smoothly_from_beat_to_beat_and_never_swings_back() {
+        let mut g = alone();
+        g.ship.sprite.cur_frame = 6.0;
+        g.ship.sprite.frame_advance = 1.0;
+        let heading = |g: &mut Game, ahead| {
+            g.ahead = ahead;
+            turning::shown(&g.ship.sprite, g.ahead)
+        };
+        assert_eq!(heading(&mut g, 0.0), 5.0);
+        assert_eq!(heading(&mut g, 0.5), 5.5);
+        assert_eq!(heading(&mut g, 1.0), 6.0);
+        // The key is up: the next beat starts where that one ended.
+        g.ship.sprite.frame_advance = 0.0;
+        assert_eq!(heading(&mut g, 0.0), 6.0);
+    }
+
+    #[test]
+    fn a_turn_key_turns_the_ship_for_as_long_as_it_is_down() {
+        let mut g = alone();
+        // Far ahead of the real clock, so only the times given count.
+        let start = 1_000_000;
+        g.advance(start);
+        g.ship.sprite.cur_frame = 0.0;
+        g.ship.sprite.frame_advance = 0.0;
+        g.set_key(&Key::ArrowRight, true);
+        g.advance(start + 50);
+        g.set_key(&Key::ArrowRight, false);
+        for n in 1..6 {
+            g.advance(start + 50 + n * 34);
+        }
+        // 50 ms at 30 pictures a second.
+        assert!((g.ship.sprite.cur_frame - 1.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_explosion_is_itself_on_black_and_lights_up_what_is_behind_it() {
+        let mut g = alone();
+        g.ship.sprite.visible = false;
+        let (x, y) = (g.ship.sprite.x_pos as i32, g.ship.sprite.y_pos as i32);
+        let one = |g: &mut Game| {
+            g.explosions.play_explo(x, y, &g.world, &mut g.events);
+        };
+        one(&mut g);
+        let gray = agg_gui::Color::rgba(0.2, 0.2, 0.2, 1.0);
+        let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
+        let (on_black, on_gray) = (painted(&g, black), painted(&g, gray));
+        one(&mut g);
+        let twice = painted(&g, black);
+
+        let boom = g.explosions.iter().find(|s| s.visible).unwrap();
+        let art = boom.current_art();
+        let (cx, cy) = (SCREEN_W / 2, g.on_screen().height() / 2);
+        let mut lit = 0;
+        for ay in 0..art.height {
+            for ax in 0..art.width {
+                let (r, g_, b) = g.palette.color(art.get(ax, ay));
+                let want = match art.get(ax, ay) {
+                    0 => [0, 0, 0],
+                    _ => [r, g_, b],
+                };
+                let (sx, sy) = (cx - art.hot_x + ax, cy - art.hot_y + ay);
+                assert_eq!(on_black(sx, sy), want);
+                assert_eq!(on_gray(sx, sy), want.map(|c| c.saturating_add(51)));
+                assert_eq!(twice(sx, sy), want.map(|c| c.saturating_add(c)));
+                lit += (want != [0, 0, 0]) as u32;
+            }
+        }
+        assert!(lit > 20, "only {lit} pixels lit");
+    }
+
+    #[test]
+    fn the_plates_cover_the_explosions_and_the_tally_shows_neither() {
+        let mut g = alone();
+        g.explosions.play_explo(5, 5, &g.world, &mut g.events);
+        g.need_add_player = true;
+        let looks: Vec<Look> = g.placed().iter().map(|p| p.look).collect();
+        assert_eq!(looks, [Look::Red, Look::Glow, Look::Overlay]);
+        // A closing level narrows down on the ship, and them with it.
+        let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
+        g.state = Screen::Intermission;
+        g.inter.close_level = 5;
+        let (cx, cy) = (SCREEN_W / 2, g.on_screen().height() / 2);
+        g.world
+            .set_on_screen_rect(Rect::new(cx - 4, cy - 4, cx + 4, cy + 4));
+        g.compose();
+        let at = painted(&g, black);
+        assert_ne!(at(cx, cy), [0, 0, 0]);
+        assert!((-30..30).all(|d| (-4..4).contains(&d) || at(cx + d, cy) == [0, 0, 0]));
+
+        g.inter.close_level = 0;
+        assert!(g.placed().is_empty());
+        g.state = Screen::Menu;
+        assert!(g.placed().is_empty());
+    }
+}

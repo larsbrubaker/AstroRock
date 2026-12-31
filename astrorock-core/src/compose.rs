@@ -3,13 +3,12 @@
 //! The draw half of `game.rs` (which owns the state and the 30 Hz
 //! update half): each frame erases the play field, draws the world
 //! through the wrapping camera, then adds the per-state layer — stat
-//! bar and radar, press-enter/game-over overlays through `RedBlit`,
-//! the intermission iris box, or the sliding bonus tally.
+//! bar and radar, the intermission iris box, or the sliding bonus tally.
+//! The ship, the explosions and the press-enter/game-over plates go over
+//! it in the window (play_pictures.rs).
 
-use crate::frame::{BlitMode, Frame};
 use crate::game::{Game, Screen};
 use crate::radar;
-use crate::rect::Rect;
 use crate::traditional::Traditional;
 
 impl Game {
@@ -28,18 +27,6 @@ impl Game {
             &self.ship.sprite,
         );
         self.radar.draw(&mut self.screen, 255, 395);
-    }
-
-    /// `pScreen->Blit(art, centered on OnScreenRect, &RedBlit)`.
-    fn overlay_center(screen: &mut Frame, art: &Frame, on_screen: &Rect, transred: &[u8; 256]) {
-        let bounds = art.bounds();
-        screen.blit(
-            art,
-            &bounds,
-            (on_screen.width() - art.width) / 2,
-            (on_screen.height() - art.height) / 2,
-            BlitMode::RemapDestOn1(transred),
-        );
     }
 
     /// The Traditional run being shown: it paints what moves by itself.
@@ -85,8 +72,7 @@ impl Game {
             for &(x, y) in &self.stars {
                 self.world.pset(&mut self.screen, x, y, 15);
             }
-            self.explosions.draw(&self.world, &mut self.screen);
-            // `pSpeakerSprite->Draw` — between explosions and goodies.
+            // `pSpeakerSprite->Draw` — after the stars, before the goodies.
             self.speaker.sprite.draw(&self.world, &mut self.screen);
             self.goodies.draw(&self.world, &mut self.screen);
             self.rocks.draw(&self.world, &mut self.screen);
@@ -112,33 +98,22 @@ impl Game {
             Screen::Menu | Screen::Traditional => {}
             Screen::Demo => {
                 // `STATE_PLAYINGDEMO` draws the full play field.
-                self.ship
-                    .draw(&self.world, &mut self.screen, &mut self.thrust);
+                self.ship.draw(&self.world, &mut self.screen);
                 self.statbar
                     .draw(&mut self.screen, &self.ship, self.level as u32);
                 self.draw_radar();
             }
             Screen::Playing => {
-                self.ship
-                    .draw(&self.world, &mut self.screen, &mut self.thrust);
+                self.ship.draw(&self.world, &mut self.screen);
                 // `DrawStats` runs last in DrawPlayField; the radar
                 // draws after it, onto the bar (`RadarDraw(255,395)`).
                 self.statbar
                     .draw(&mut self.screen, &self.ship, self.level as u32);
                 self.draw_radar();
-                if self.need_add_player {
-                    Self::overlay_center(
-                        &mut self.screen,
-                        &self.press_enter,
-                        &on_screen,
-                        &self.transred,
-                    );
-                }
             }
             Screen::Intermission => {
                 if iris {
-                    self.ship
-                        .draw(&self.world, &mut self.screen, &mut self.thrust);
+                    self.ship.draw(&self.world, &mut self.screen);
                     // `pScreen->Box(&InterBox, 184)`.
                     let rect = self.inter.shrink_rect(&on_screen);
                     self.screen.box_outline(&rect, 184);
@@ -153,7 +128,6 @@ impl Game {
                 self.statbar
                     .draw(&mut self.screen, &self.ship, self.level as u32);
                 self.draw_radar();
-                Self::overlay_center(&mut self.screen, &self.endgame, &on_screen, &self.transred);
             }
         }
     }

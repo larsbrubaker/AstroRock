@@ -1236,7 +1236,7 @@ dependencies = [
 [[package]]
 name = "crash-report"
 version = "0.4.0"
-source = "git+https://github.com/larsbrubaker/crash-report-rust?rev=4f129902876805a369be5f8f7fbfc613f25c55ee#4f129902876805a369be5f8f7fbfc613f25c55ee"
+source = "git+https://github.com/larsbrubaker/crash-report-rust?rev=a4aa7a4#a4aa7a49ca8e9b74fa79fd42a100769908c0f2a4"
 dependencies = [
  "agg-gui",
  "backtrace",

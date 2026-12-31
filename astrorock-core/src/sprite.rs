@@ -23,6 +23,7 @@ use crate::frame::{BlitMode, Frame};
 use crate::rand::Rand;
 use crate::rect::Rect;
 use crate::sequence::FrameSequence;
+use crate::turning;
 use crate::virtual_frame::VirtualFrame;
 
 /// `CBlitType` for sprites — owns/shares its lookup tables. `to_mode`
@@ -78,6 +79,10 @@ pub enum UpdateResult {
 pub struct Sprite {
     pub frame_advance: f32,
     pub cur_frame: f32,
+    /// `cur_frame` is a heading that can fall between two pictures, and the
+    /// nearest one is used (turning.rs). Otherwise it is an animation, and
+    /// its fraction is dropped as in the original.
+    pub heading: bool,
     pub cur_rotation: u32,
     pub blit: SpriteBlit,
     pub hp: u32,
@@ -99,6 +104,7 @@ impl Sprite {
         Self {
             frame_advance: 1.0,
             cur_frame: 0.0,
+            heading: false,
             cur_rotation: 0,
             blit: SpriteBlit::Trans,
             hp: 0,
@@ -140,7 +146,16 @@ impl Sprite {
 
     /// Current frame's art (by the original's `TOINT(CurFrame)` index).
     pub fn current_art(&self) -> &Frame {
-        &self.seq().frames[self.cur_frame as i32 as usize]
+        &self.seq().frames[self.frame_index() as usize]
+    }
+
+    /// The picture for `cur_frame`; out of range when it is.
+    fn frame_index(&self) -> i32 {
+        if self.heading {
+            turning::nearest(self.cur_frame).0 as i32
+        } else {
+            self.cur_frame as i32
+        }
     }
 
     /// `CSprite::Draw` through the wrapping world onto the back buffer.
@@ -149,7 +164,7 @@ impl Sprite {
         if seq.num_frames == 0 || !self.visible {
             return;
         }
-        let index = self.cur_frame as i32;
+        let index = self.frame_index();
         if index < 0 || index as u32 >= seq.num_frames {
             return; // original logs "non-existant frame" and skips
         }
@@ -165,7 +180,7 @@ impl Sprite {
         if !self.visible || seq.num_frames == 0 {
             return;
         }
-        let index = self.cur_frame as i32;
+        let index = self.frame_index();
         if index < 0 || index as u32 >= seq.num_frames {
             return;
         }
@@ -280,7 +295,7 @@ impl Sprite {
     /// placed at (x_off, y_off), including the wrap-around retry.
     pub fn collide_frame(&self, frame: &Frame, x_off: i32, y_off: i32, clip: &Rect) -> bool {
         let seq = self.seq();
-        let index = self.cur_frame as i32;
+        let index = self.frame_index();
         if index < 0 || index as u32 >= seq.num_frames {
             return false;
         }

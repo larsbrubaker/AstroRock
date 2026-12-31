@@ -32,8 +32,6 @@ web-time = "1"
 agg-gui = { path = "../agg-gui/agg-gui" }
 agg-gui-shell = { path = "../agg-gui/agg-gui-shell" }
 agg-gui-web-shell = { path = "../agg-gui/agg-gui-web-shell" }
-# 0.4.0 is the version on agg-gui 0.11. Drop this line once it is on crates.io.
-crash-report = { git = "https://github.com/larsbrubaker/crash-report-rust", rev = "4f129902876805a369be5f8f7fbfc613f25c55ee" }
 
 # ---------------------------------------------------------------------------
 # Optimize dependencies in debug builds. The agg-rust software rasterizer is

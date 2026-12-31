@@ -35,6 +35,7 @@ use crate::input::{Binding, HeldKeys, KeysHeld};
 use crate::intermission::{Intermission, LevelStats};
 use crate::menu::Menu;
 use crate::palette::{FadeBlits, Palette};
+use crate::play_pictures::PlayPictures;
 use crate::pship::{PlayerShip, ShipInputs};
 use crate::radar::Radar;
 use crate::rand::Rand;
@@ -45,8 +46,8 @@ use crate::spawnfx::{CompletedSpawn, SpawnFx, SpawnKind};
 use crate::speaker::{self, Speaker};
 use crate::spikeballs::SpikeBalls;
 use crate::statbar::StatBar;
-use crate::thrust::Thrust;
 use crate::touch_input::TouchHeld;
+use crate::turning::TurnKeys;
 use crate::virtual_frame::VirtualFrame;
 
 /// `#define NUMSTARS 50`
@@ -104,11 +105,12 @@ pub struct Game {
     pub(crate) state: Screen,
     pub(crate) keys: KeysHeld,
     pub(crate) held: HeldKeys,
+    pub(crate) turn_keys: TurnKeys,
     /// How far into the next beat the screen is, 0 to 1.
     pub(crate) ahead: f32,
     pub(crate) enter_pressed: bool,
     pub(crate) ship: PlayerShip,
-    pub(crate) thrust: Thrust,
+    pub(crate) pictures: PlayPictures,
     pub(crate) radar: Radar,
     pub(crate) statbar: StatBar,
     pub(crate) stats: LevelStats,
@@ -237,10 +239,11 @@ impl Game {
             state: Screen::Menu,
             keys: KeysHeld::default(),
             held: HeldKeys::default(),
+            turn_keys: TurnKeys::default(),
             ahead: 0.0,
             enter_pressed: false,
             ship: PlayerShip::new(),
-            thrust: Thrust::new(),
+            pictures: PlayPictures::new(),
             radar: Radar::new(),
             statbar,
             stats: LevelStats::new(),
@@ -380,6 +383,7 @@ impl Game {
     /// Run the 30 Hz simulation up to `now_ms`.
     pub fn advance(&mut self, now_ms: u64) {
         let clip = Self::clip();
+        self.count_turning(now_ms);
         let beats = self.heartbeat.read_and_clear(now_ms);
         self.ahead = self.heartbeat.into_beat(now_ms);
         for _ in 0..beats {
@@ -426,7 +430,7 @@ impl Game {
                     // `AdvanceFrames` — even on the beat the state
                     // flips to intermission.
                     self.playing_transitions();
-                    self.sim_beat(clip);
+                    self.player_beat(clip);
                 }
                 Screen::Traditional => self.traditional_beat(),
                 Screen::Intermission => self.intermission_beat(clip),
@@ -438,13 +442,17 @@ impl Game {
                         self.game_over_to_menu();
                     } else {
                         self.game_over_pause += 1;
-                        self.sim_beat(clip);
+                        self.player_beat(clip);
                     }
                 }
             }
             // An Enter press is a one-beat edge: whatever didn't
             // consume it this beat doesn't get it later (`FlushKeys`).
             self.enter_pressed = false;
+        }
+        match self.state {
+            Screen::Menu | Screen::Demo => self.turn_keys.clear(),
+            _ => self.turn_keys.drop_backlog(),
         }
         // `SaveConfig`: persist once a change settles (never mid-drag).
         if self.menu.settings_dirty && self.menu.dragging.is_none() {
@@ -454,9 +462,16 @@ impl Game {
         self.pump_audio();
     }
 
+    /// [`Self::sim_beat`] with the player at the keys.
+    pub(crate) fn player_beat(&mut self, clip: Rect) {
+        let turn = self.turn_keys.take_beat();
+        self.sim_beat(clip, turn);
+    }
+
     /// One beat of `UpdateAll` — runs while Playing, during the
-    /// intermission iris, and under the GAME OVER overlay.
-    pub(crate) fn sim_beat(&mut self, clip: Rect) {
+    /// intermission iris, and under the GAME OVER overlay. `turn` is the
+    /// ship's for the beat, as in `ShipInputs`.
+    pub(crate) fn sim_beat(&mut self, clip: Rect, turn: f32) {
         // Touch buttons and tilt steering merge into the key state —
         // but only for live play; demo playback feeds `keys` directly
         // and must never see local inputs. The stick heading SNAPS
@@ -468,8 +483,7 @@ impl Game {
             self.touch
         };
         self.ship.set_inputs(ShipInputs {
-            left: self.keys.left || touch.left,
-            right: self.keys.right || touch.right,
+            turn,
             thrust: self.keys.thrust || touch.thrust,
             shield: self.keys.shield || touch.shield,
             fire: self.keys.fire || touch.fire,
@@ -679,8 +693,16 @@ impl Game {
     /// The window lost the keyboard: whatever is let go from here on is
     /// never reported.
     pub fn release_keys(&mut self) {
+        self.count_turning(self.now_ms());
         self.held.release_all();
         self.keys_from_player();
+    }
+
+    /// Count how long the turn keys have been down, before they change.
+    fn count_turning(&mut self, now_ms: u64) {
+        let left = self.keys.left || self.touch.left;
+        let right = self.keys.right || self.touch.right;
+        self.turn_keys.count(now_ms, left, right);
     }
 
     /// The player's keys fly the ship, except in a demo.
@@ -693,6 +715,7 @@ impl Game {
     /// Route a key through the bindings table (input.rs).
     pub fn set_key(&mut self, key: &Key, down: bool) -> bool {
         let binding = self.menu.bindings.lookup(key);
+        self.count_turning(self.now_ms());
         if down {
             self.held.press(key, binding);
         } else {
