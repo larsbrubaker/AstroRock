@@ -37,8 +37,8 @@
   `run_report::RunReporter` seam, handed over at startup like the
   audio sink and the settings store
   (`build_astrorock_app_with_run_reporter`).
-- Builds on agg-gui 0.9.0, agg-gui-shell 0.11.0 and agg-gui-web-shell
-  0.10.0 (were agg-gui 0.6.0 and agg-gui-shell 0.8.0, which the sibling
+- Builds on agg-gui 0.11.2, agg-gui-shell 0.13.0 and agg-gui-web-shell
+  0.12.0 (were agg-gui 0.6.0 and agg-gui-shell 0.8.0, which the sibling
   checkout no longer matched, so its `[patch]` had stopped applying).
   The web shell is now `agg-gui-web-shell` itself rather than the
   deprecated `demo_wgpu::web_shell` wrapper: WebGL2 as before, painting
@@ -46,6 +46,9 @@
   0.7.0): a touchscreen Windows, Linux or ChromeOS desktop now plays
   with the desktop controls instead of the touch plates. The
   workspace's minimum Rust is 1.88, as the libraries require.
+  The desktop builds no longer need the old `rsa`, `crypto-bigint`,
+  `curve25519-dalek`, `rustls-webpki`, `zbus` and `zvariant`, which have
+  known holes.
 - Phase 0 scaffold: three-crate workspace (core / native / wasm),
   agg-gui rendering shells, title-screen placeholder, CI (fmt, clippy,
   tests, wasm check), GitHub Pages deploy pipeline.
