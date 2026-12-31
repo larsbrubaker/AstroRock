@@ -3,7 +3,7 @@
 
 use crate::game::{Game, Screen};
 use crate::input::KeysHeld;
-use crate::menu::MenuAction;
+use crate::menu::{MenuAction, Page};
 use crate::title_screen::TitleScreen;
 use agg_gui::event::{Event, Key};
 use agg_gui::Widget;
@@ -88,4 +88,15 @@ fn two_keys_for_one_action_hold_it_until_both_are_up() {
     assert!(game.keys.left);
     game.set_key(&Key::Char('z'), false);
     assert_eq!(game.keys, NOTHING);
+}
+
+#[test]
+fn y_and_n_answer_the_quit_question() {
+    for (key, state) in [('y', Screen::Menu), ('n', Screen::Playing)] {
+        let mut game = playing();
+        game.set_key(&Key::Escape, true);
+        game.menu.page = Page::ReallyQuit;
+        assert!(game.set_key(&Key::Char(key), true));
+        assert!(game.state == state, "after {key}");
+    }
 }

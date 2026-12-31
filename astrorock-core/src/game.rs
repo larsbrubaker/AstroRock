@@ -15,7 +15,6 @@
 //! Keys route through `input.rs` (the shipped `Astro.cfg` defaults plus
 //! classic alternates); Enter starts/spawns/skips.
 
-use agg_gui::event::Key;
 use web_time::Instant;
 
 use crate::assets;
@@ -31,7 +30,7 @@ use crate::gloops::Gloops;
 use crate::goodies::Goodies;
 use crate::heartbeat::HeartBeat;
 use crate::hks::Hks;
-use crate::input::{Binding, HeldKeys, KeysHeld};
+use crate::input::{HeldKeys, KeysHeld};
 use crate::intermission::{Intermission, LevelStats};
 use crate::menu::Menu;
 use crate::palette::{FadeBlits, Palette};
@@ -76,6 +75,8 @@ pub(crate) enum Screen {
     Demo,
     /// The 1979 rules (traditional/): its own simulation.
     Traditional,
+    /// How to play (lesson/), practiced on an empty field.
+    Lesson,
 }
 
 pub struct Game {
@@ -152,6 +153,10 @@ pub struct Game {
     pub(crate) settings_store: Option<Box<dyn SettingsStore>>,
     /// The Traditional run in play or paused.
     pub(crate) traditional: Option<crate::traditional::Traditional>,
+    /// The lesson in progress (lesson/), and whether to offer one.
+    pub(crate) lesson: Option<crate::lesson::Lesson>,
+    pub(crate) lesson_offered: bool,
+    pub(crate) lesson_view: crate::lesson::LessonView,
     /// Tells the platform when a run ends (run_report.rs).
     pub(crate) run_reports: crate::run_report::RunReports,
     /// Mobile virtual-gamepad buttons currently held (OR'd into the
@@ -270,6 +275,9 @@ impl Game {
             crt_seed: 1,
             settings_store: None,
             traditional: None,
+            lesson: None,
+            lesson_offered: false,
+            lesson_view: crate::lesson::LessonView::default(),
             run_reports: crate::run_report::RunReports::default(),
             touch: TouchHeld::default(),
             tilt_target: None,
@@ -433,6 +441,7 @@ impl Game {
                     self.player_beat(clip);
                 }
                 Screen::Traditional => self.traditional_beat(),
+                Screen::Lesson => self.lesson_beat(clip),
                 Screen::Intermission => self.intermission_beat(clip),
                 Screen::GameOver => {
                     // Exit check, `GameOverPause++`, `AdvanceFrames` —
@@ -688,100 +697,5 @@ impl Game {
         } else {
             &self.palette
         }
-    }
-
-    /// The window lost the keyboard: whatever is let go from here on is
-    /// never reported.
-    pub fn release_keys(&mut self) {
-        self.count_turning(self.now_ms());
-        self.held.release_all();
-        self.keys_from_player();
-    }
-
-    /// Count how long the turn keys have been down, before they change.
-    fn count_turning(&mut self, now_ms: u64) {
-        let left = self.keys.left || self.touch.left;
-        let right = self.keys.right || self.touch.right;
-        self.turn_keys.count(now_ms, left, right);
-    }
-
-    /// The player's keys fly the ship, except in a demo.
-    pub(crate) fn keys_from_player(&mut self) {
-        if self.state != Screen::Demo {
-            self.keys = self.held.actions();
-        }
-    }
-
-    /// Route a key through the bindings table (input.rs).
-    pub fn set_key(&mut self, key: &Key, down: bool) -> bool {
-        let binding = self.menu.bindings.lookup(key);
-        self.count_turning(self.now_ms());
-        if down {
-            self.held.press(key, binding);
-        } else {
-            self.held.release(key, binding);
-        }
-        self.keys_from_player();
-        // `MyKbhit()` — ANY key interrupts demo playback.
-        if self.state == Screen::Demo {
-            if down {
-                self.end_demo();
-            }
-            return true;
-        }
-        // Menu-page key eaters run before the bindings see anything:
-        // `STATE_GETAKEY` capture, high-score name typing, and the
-        // help pages' arrow paging.
-        if self.state == Screen::Menu && down {
-            if self.menu.capture_key(key, &mut self.events)
-                || self.menu.high_score_key(key, &mut self.events)
-            {
-                return true;
-            }
-            if self.menu.page == crate::menu::Page::Help
-                && matches!(key, Key::ArrowLeft | Key::ArrowRight)
-            {
-                self.menu.help_arrow(*key == Key::ArrowRight);
-                return true;
-            }
-        }
-        match binding {
-            Some(Binding::Start) => {
-                if down {
-                    self.enter_pressed = true;
-                }
-            }
-            Some(Binding::Menu) => {
-                if down {
-                    match self.state {
-                        Screen::Traditional
-                            if self.traditional.as_ref().is_some_and(|run| run.over()) =>
-                        {
-                            self.enter_pressed = true;
-                        }
-                        // The requested flow: Esc pauses into options.
-                        Screen::Playing | Screen::Traditional => {
-                            self.menu.show_options_from_game();
-                            self.state = Screen::Menu;
-                        }
-                        Screen::Menu => {
-                            if let Some(action) = self.menu.on_escape() {
-                                self.handle_menu_action(action);
-                            }
-                        }
-                        // Esc skips the tally / game over, like the
-                        // original's `KeyArray[SC_ESCAPE]` checks.
-                        Screen::Intermission | Screen::GameOver => {
-                            self.enter_pressed = true;
-                        }
-                        Screen::Demo => unreachable!("handled above"),
-                    }
-                }
-            }
-            // The ship's own keys are in `held` already.
-            Some(_) => {}
-            None => return false,
-        }
-        true
     }
 }

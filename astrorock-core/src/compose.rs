@@ -103,7 +103,7 @@ impl Game {
                     .draw(&mut self.screen, &self.ship, self.level as u32);
                 self.draw_radar();
             }
-            Screen::Playing => {
+            Screen::Playing | Screen::Lesson => {
                 self.ship.draw(&self.world, &mut self.screen);
                 // `DrawStats` runs last in DrawPlayField; the radar
                 // draws after it, onto the bar (`RadarDraw(255,395)`).

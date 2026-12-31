@@ -86,6 +86,11 @@ impl HeldKeys {
         }
     }
 
+    /// Down already: pressing it again is the keyboard repeating it.
+    pub fn is_down(&self, key: &Key) -> bool {
+        self.down.iter().any(|(k, _)| key_matches(k, key))
+    }
+
     pub fn release_all(&mut self) {
         self.down.clear();
     }
@@ -153,6 +158,19 @@ impl Default for Bindings {
 }
 
 impl Bindings {
+    /// The set the lesson suggests (modern): the fingers rest on the keys,
+    /// A and D to turn, J, K and L to fly and fight, a thumb on the shield.
+    pub fn home_row() -> Self {
+        Self {
+            left: Key::Char('a'),
+            right: Key::Char('d'),
+            thrust: Key::Char('j'),
+            fire: Key::Char('k'),
+            shield: Key::Char(' '),
+            bomb: Key::Char('l'),
+        }
+    }
+
     pub fn key_for(&self, action: Binding) -> &Key {
         match action {
             Binding::Left => &self.left,

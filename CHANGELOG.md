@@ -17,6 +17,12 @@
   way, with its flame and shield. A turn key turns the ship as fast as
   before, for just as long as it is down; the stick points it exactly.
   Shots and thrust go where it points. Demos still turn by whole pictures.
+- How to play: a lesson offered under PRESS ENTER at the start of a game.
+  It sets up the keys, with a suggested set that keeps the shield and the
+  blades in reach, and then has you turn, thrust, fire, shield and throw a
+  blade on an empty field. On a phone it teaches the buttons there.
+- The quit question is dark red like the other plates, not bright green,
+  it says REALLY, and Y and N answer it.
 - Explosions add their light to what is behind them, in both games. On
   black they look as they did; over rocks, ships and each other they glow.
 - Built on agg-gui 0.11.

@@ -304,6 +304,7 @@ impl Widget for TitleScreen {
         );
 
         self.game.paint_pictures(ctx, layout.game);
+        self.game.paint_lesson(ctx, layout.game, &self.icons);
 
         // Touch controls draw LAST — the translucent plates sit on
         // top of the playfield they may overlap.

@@ -39,6 +39,8 @@ pub mod hks;
 pub mod input;
 pub mod intermission;
 pub mod joystick;
+mod keys;
+mod lesson;
 pub mod menu;
 mod menu_buttons;
 pub mod menu_config;

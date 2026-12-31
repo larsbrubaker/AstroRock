@@ -98,12 +98,30 @@ impl Rocks {
     #[cfg(test)]
     pub(crate) fn none() -> Self {
         let mut rocks = Self::new();
-        for pool in [&mut rocks.big, &mut rocks.med, &mut rocks.lit] {
+        rocks.clear();
+        rocks
+    }
+
+    /// Take every rock away.
+    pub(crate) fn clear(&mut self) {
+        for pool in [&mut self.big, &mut self.med, &mut self.lit] {
             for s in pool.iter_mut() {
                 s.visible = false;
             }
         }
-        rocks
+        (self.num_big, self.num_med, self.num_lit) = (0, 0, 0);
+    }
+
+    /// One more medium rock, for the lesson to practice on.
+    pub(crate) fn throw(&mut self, at: (f32, f32), speed: (f32, f32)) {
+        if let Some(s) = self.med.iter_mut().find(|s| !s.visible) {
+            s.visible = true;
+            s.hp = MED_HP;
+            (s.x_pos, s.y_pos) = at;
+            (s.x_delta, s.y_delta) = speed;
+            s.frame_advance = 1.0;
+            self.num_med += 1;
+        }
     }
 
     /// `RocksInit` — parse the config, build the pools.

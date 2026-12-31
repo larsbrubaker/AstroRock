@@ -32,7 +32,7 @@ impl Game {
     pub fn set_touch(&mut self, touch: TouchHeld) {
         let fresh_fire = touch.fire && !self.touch.fire;
         let fresh_thrust = touch.thrust && !self.touch.thrust;
-        if (fresh_fire || fresh_thrust) && self.state != Screen::Menu {
+        if (fresh_fire || fresh_thrust) && !matches!(self.state, Screen::Menu | Screen::Lesson) {
             self.enter_pressed = true;
         }
         self.touch = touch;

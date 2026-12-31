@@ -7,6 +7,7 @@
 use crate::assets;
 use crate::frame::{BlitMode, Frame};
 use crate::menu::{Menu, Page};
+use crate::palette::Palette;
 use crate::rect::Rect;
 
 pub(crate) struct Button {
@@ -137,6 +138,53 @@ fn letter_rects(art: &Frame) -> Vec<Rect> {
         }
     }
     letters
+}
+
+/// `reallyq.png` as it should look. Its index 1, a bright green in the file,
+/// stands for the dark see-through red that the game's other plates have
+/// there; and "REALY" gets its second L.
+pub(crate) fn really_quit_plate(menu_palette: &Palette) -> Frame {
+    let source = assets::frame_from_indexed_png(assets::REALLYQ_PNG);
+    const L_WIDTH: i32 = 9;
+    let (top, bottom) = (5, source.height - 5);
+    let ink = |x: i32| (top..bottom).any(|y| source.get(x, y) != 1);
+    // The plate between its corners, where only the letters are not index 1.
+    let mut letters: Vec<(i32, i32)> = Vec::new();
+    for x in (8..source.width - 8).filter(|&x| ink(x)) {
+        match letters.last_mut() {
+            Some((_, end)) if *end == x => *end += 1,
+            _ => letters.push((x, x + 1)),
+        }
+    }
+    let mut art = source.clone();
+    art.fill_box(&Rect::new(8, top, art.width - 8, bottom), 1);
+    // R E A, a second L, L with the Y leaning over its foot, Q U I T, Y / N.
+    let mut word = letters.clone();
+    let l = letters[3].0;
+    word.insert(3, (l, l + L_WIDTH));
+    let gap_after = |i: usize| if matches!(i, 4 | 8) { 5 } else { 1 };
+    let width: i32 = word.iter().map(|(l, r)| r - l).sum::<i32>()
+        + (0..word.len() - 1).map(gap_after).sum::<i32>();
+    let mut pen = (art.width - width) / 2;
+    for (i, &(left, right)) in word.iter().enumerate() {
+        for y in top..bottom {
+            for x in left..right {
+                // The Y's arm, over the foot of the L that is copied.
+                let arm = i == 3 && x - left >= L_WIDTH - 2 && y < (top + bottom) / 2;
+                let bit = if arm { 1 } else { source.get(x, y) };
+                art.pset(pen + x - left, y, bit);
+            }
+        }
+        pen += right - left + gap_after(i);
+    }
+
+    let red = assets::remap_table(assets::TRANSRED_PAL)[0];
+    let (r, g, b) = assets::game_palette().color(red);
+    let red = menu_palette.get_color_index(r as u32, g as u32, b as u32);
+    for bit in art.bits.iter_mut().filter(|bit| **bit == 1) {
+        *bit = red;
+    }
+    art
 }
 
 /// Every button on every page.
@@ -271,6 +319,22 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_quit_plate_has_no_green_and_both_its_ls() {
+        let palette = assets::palette_from_indexed_png(assets::START_PNG);
+        let plate = really_quit_plate(&palette);
+        for &bit in &plate.bits {
+            let (r, g, _) = palette.color(bit);
+            assert!(bit == 0 || g <= r, "green at index {bit}");
+        }
+        // Runs of columns that are not all background: every letter by
+        // itself but the last L, which the Y leans over.
+        let background = plate.get(plate.width / 2, 4);
+        let ink = |x: i32| (5..plate.height - 5).any(|y| plate.get(x, y) != background);
+        let starts = (8..plate.width - 8).filter(|&x| ink(x) && !ink(x - 1));
+        assert_eq!(starts.count(), "REALLYQUITY/N".len() - 1);
+    }
 
     #[test]
     fn traditional_is_set_in_eleven_separate_letters() {

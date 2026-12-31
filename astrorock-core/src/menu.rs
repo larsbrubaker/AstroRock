@@ -21,7 +21,7 @@ use crate::events::{Events, GameEvent};
 use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::input::{Binding, Bindings};
-use crate::menu_buttons::{all_buttons, Button, ButtonId};
+use crate::menu_buttons::{all_buttons, really_quit_plate, Button, ButtonId};
 use crate::menu_pages::ScoreTable;
 use crate::palette::{FadeBlits, Palette};
 use crate::rand::Rand;
@@ -123,10 +123,11 @@ pub struct Menu {
 
 impl Menu {
     pub fn new() -> Self {
+        let palette = assets::palette_from_indexed_png(assets::START_PNG);
         Self {
             backdrop: assets::frame_from_indexed_png(assets::START_PNG),
-            palette: assets::palette_from_indexed_png(assets::START_PNG),
-            reallyq: assets::frame_from_indexed_png(assets::REALLYQ_PNG),
+            reallyq: really_quit_plate(&palette),
+            palette,
             font: Font::astro(),
             buttons: all_buttons(),
             page: Page::Main,
@@ -270,6 +271,23 @@ impl Menu {
             Page::Main | Page::ReallyQuit => None,
             _ => self.on_escape(),
         }
+    }
+
+    /// The quit plate asks "Y/N": those keys press its buttons.
+    pub fn quit_key(
+        &mut self,
+        key: &agg_gui::event::Key,
+        events: &mut Events,
+    ) -> Option<MenuAction> {
+        use agg_gui::event::Key::Char;
+        let button = match key {
+            _ if self.page != Page::ReallyQuit => return None,
+            Char('y' | 'Y') => ButtonId::QuitYes,
+            Char('n' | 'N') => ButtonId::QuitNo,
+            _ => return None,
+        };
+        events.push(GameEvent::SfxClicked);
+        self.activate(button)
     }
 
     /// `STATE_GETAKEY`: the next keypress binds (with the

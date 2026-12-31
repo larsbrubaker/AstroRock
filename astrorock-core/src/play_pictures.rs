@@ -77,7 +77,7 @@ impl Game {
     /// The full game's pictures, back to front.
     pub(crate) fn placed(&self) -> Vec<Placed<'_>> {
         let iris = self.state == Screen::Intermission && self.inter.close_level > 0;
-        let flying = iris || matches!(self.state, Screen::Playing | Screen::Demo);
+        let flying = iris || matches!(self.state, Screen::Playing | Screen::Demo | Screen::Lesson);
         let mut out = Vec::new();
         if !flying && self.state != Screen::GameOver {
             return out;
