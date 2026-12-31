@@ -52,6 +52,9 @@ pub mod rocks;
 pub mod run_report;
 pub mod sequence;
 pub mod settings;
+#[cfg(test)]
+mod sheet_focus_tests;
+mod sheets;
 pub mod shots;
 pub mod showcase;
 pub mod spawnfx;
@@ -146,15 +149,12 @@ pub fn build_astrorock_app_with_overlays(
     }
     let mut root: Box<dyn agg_gui::Widget> = Box::new(screen);
     if !overlays.is_empty() {
-        let mut stack = agg_gui::Stack::new().add(root);
-        for overlay in overlays {
-            stack = stack.add(overlay);
-        }
-        root = Box::new(stack);
+        root = Box::new(sheets::GameUnderSheets::new(root, overlays));
     }
     let mut app = App::new(root);
     // Held-key tracking needs KeyUp delivery, which only reaches the
-    // focused widget — focus the game surface from the first frame.
+    // focused widget — focus the game surface from the first frame. A
+    // sheet over the game takes the focus and hands it back (sheets.rs).
     app.focus_first();
     app
 }

@@ -20,6 +20,9 @@ use crate::game::{Game, SCREEN_H, SCREEN_W};
 /// Font Awesome, for the chrome-button icons.
 const ICON_FONT_BYTES: &[u8] = include_bytes!("../assets/fa.ttf");
 
+/// What the game answers to in `agg_gui::focus::request_focus`.
+pub(crate) const GAME_FOCUS: agg_gui::focus::FocusId = 1;
+
 pub struct TitleScreen {
     bounds: GuiRect,
     children: Vec<Box<dyn Widget>>,
@@ -108,6 +111,14 @@ impl Widget for TitleScreen {
         "TitleScreen"
     }
 
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+
     fn bounds(&self) -> GuiRect {
         self.bounds
     }
@@ -128,6 +139,10 @@ impl Widget for TitleScreen {
         // Held-key state needs KeyUp delivery, which only reaches the
         // focused widget. The app calls `focus_first()` at startup.
         true
+    }
+
+    fn focus_id(&self) -> Option<agg_gui::focus::FocusId> {
+        Some(GAME_FOCUS)
     }
 
     fn layout(&mut self, available: Size) -> Size {

@@ -17,6 +17,8 @@
   lost the keyboard, when Shift or Option changed the key's character
   while it was down, and on a Mac when Command was down. When it is
   unclear what was let go, every key is.
+- The game hears the keys as soon as the desktop build's crash prompt is
+  answered, by key or by mouse. It took a click on the game first.
 - Quitting a game goes straight to the start screen (or to the name page,
   for a high score) instead of showing GAME OVER for up to 20 seconds.
 - When a rock splits, the pieces keep the velocity of the rock they came
