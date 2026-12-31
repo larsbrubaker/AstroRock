@@ -70,6 +70,45 @@ impl FrameSequence {
         })
     }
 
+    /// The same sequence at half size (modern): Traditional mode fits the
+    /// whole world on one screen, so its ship is drawn smaller. Each pixel
+    /// is the most common of the four it replaces, never a new color, so
+    /// palette remaps still apply. A pixel is solid when two of the four are.
+    pub fn half_size(&self) -> Rc<Self> {
+        let frames = self
+            .frames
+            .iter()
+            .map(|f| {
+                let mut half = Frame::new((f.width + 1) / 2, (f.height + 1) / 2);
+                half.hot_x = f.hot_x / 2;
+                half.hot_y = f.hot_y / 2;
+                for y in 0..half.height {
+                    for x in 0..half.width {
+                        let solid: Vec<u8> = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                            .iter()
+                            .map(|(dx, dy)| (x * 2 + dx, y * 2 + dy))
+                            .filter(|&(sx, sy)| sx < f.width && sy < f.height)
+                            .map(|(sx, sy)| f.get(sx, sy))
+                            .filter(|&c| c != 0)
+                            .collect();
+                        if solid.len() >= 2 {
+                            let count = |c: u8| solid.iter().filter(|&&o| o == c).count();
+                            let color = solid.iter().copied().max_by_key(|&c| count(c));
+                            half.pset(x, y, color.expect("two or more pixels"));
+                        }
+                    }
+                }
+                half
+            })
+            .collect();
+        Rc::new(Self {
+            frames,
+            num_frames: self.num_frames,
+            num_rotations: self.num_rotations,
+            original_bounds: self.original_bounds,
+        })
+    }
+
     /// `NumFrames / NumRotations` — frames in one rotation's animation.
     pub fn frames_per_rotation(&self) -> u32 {
         self.num_frames / self.num_rotations

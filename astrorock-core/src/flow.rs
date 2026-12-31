@@ -8,6 +8,7 @@
 use crate::events::GameEvent;
 use crate::game::{Game, Screen, NUM_START_SHIPS};
 use crate::menu::MenuAction;
+use crate::menu_pages::ScoreTable;
 use crate::pship::PlayerShip;
 use crate::rect::Rect;
 
@@ -51,6 +52,7 @@ impl Game {
         self.run_reports.left_game_over(score);
         self.level = 0;
         self.reset_level();
+        self.menu.score_table = ScoreTable::AstroRock;
         if score > 0 && self.menu.high_score_rank(score).is_some() {
             self.menu.start_high_score_entry(score);
         } else {
@@ -89,21 +91,6 @@ impl Game {
         self.state = Screen::Playing;
     }
 
-    /// `StartDemoButton` + `LoadADemo`: a LocalRand pick that never
-    /// repeats the previous recording.
-    fn play_demo(&mut self) {
-        let demos = crate::demo::embedded_demos();
-        let mut pick = self.local_rand.rand(demos.len() as u32) as usize;
-        while pick == self.last_demo {
-            pick = self.local_rand.rand(demos.len() as u32) as usize;
-        }
-        self.last_demo = pick;
-        let demo = crate::demo::Demo::parse(demos[pick]).expect("embedded demo parses");
-        self.init_demo(demo.start_level);
-        self.demo_run = Some((pick, 0));
-        self.state = Screen::Demo;
-    }
-
     /// Demo over or interrupted: back to the start screen
     /// (`CurLevel = 0; ResetAll(); StartScreenShow`).
     pub(crate) fn end_demo(&mut self) {
@@ -117,11 +104,21 @@ impl Game {
     pub(crate) fn handle_menu_action(&mut self, action: MenuAction) {
         match action {
             MenuAction::StartGame { level } => self.start_game(level),
+            MenuAction::StartTraditional => self.start_traditional(),
             MenuAction::PlayDemo => self.play_demo(),
+            MenuAction::ResumeGame if self.traditional.is_some() => {
+                self.state = Screen::Traditional;
+            }
             MenuAction::ResumeGame => self.state = Screen::Playing,
             // `STATE_REALLYENDGAME` Yes: the GAME OVER overlay plays
             // over the abandoned world, then back to the menu.
-            MenuAction::EndGame => self.enter_game_over(),
+            MenuAction::EndGame => match &mut self.traditional {
+                Some(run) => {
+                    run.give_up();
+                    self.state = Screen::Traditional;
+                }
+                None => self.enter_game_over(),
+            },
             MenuAction::Quit => {
                 #[cfg(not(target_arch = "wasm32"))]
                 std::process::exit(0);

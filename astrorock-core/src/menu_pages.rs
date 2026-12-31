@@ -23,6 +23,29 @@ const MAX_NAME: usize = 15;
 const HIGH_TOP: i32 = 250;
 const HIGH_SKIP: i32 = 24;
 
+/// Which mode's high scores.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ScoreTable {
+    AstroRock,
+    Traditional,
+}
+
+impl ScoreTable {
+    pub(crate) fn other(self) -> Self {
+        match self {
+            ScoreTable::AstroRock => ScoreTable::Traditional,
+            ScoreTable::Traditional => ScoreTable::AstroRock,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            ScoreTable::AstroRock => "ASTROROCK",
+            ScoreTable::Traditional => "TRADITIONAL",
+        }
+    }
+}
+
 /// The arcade-entry wheel: letters, digits, punctuation, and `<`
 /// (rub out). FIRE on a character appends it; THRUST finishes.
 const ARCADE_CHARS: &[char] = &[
@@ -79,9 +102,26 @@ impl Menu {
         }
     }
 
-    /// `STATE_HIGHSCORES` draw: `"%d. %-20s %8d"` centered.
+    /// The table the high-score pages are on.
+    fn scores(&self) -> &Vec<(String, u32)> {
+        match self.score_table {
+            ScoreTable::AstroRock => &self.high_scores,
+            ScoreTable::Traditional => &self.traditional_scores,
+        }
+    }
+
+    /// `STATE_HIGHSCORES` draw: `"%d. %-20s %8d"` centered, under the name
+    /// of the mode.
     pub(crate) fn draw_high_scores(&self, screen: &mut Frame) {
-        for (i, (name, score)) in self.high_scores.iter().enumerate() {
+        self.font.print(
+            screen,
+            320,
+            HIGH_TOP - HIGH_SKIP,
+            self.score_table.title(),
+            Justify::Center,
+            BlitMode::Transparent0,
+        );
+        for (i, (name, score)) in self.scores().iter().enumerate() {
             let text = format!("{}. {:<20} {:>8}", i + 1, name, score);
             self.font.print(
                 screen,
@@ -165,7 +205,7 @@ impl Menu {
     /// The rank this score would take, `None` when it misses the
     /// table (`HSListGetRank` / `HSListIsNewScore`).
     pub(crate) fn high_score_rank(&self, score: u32) -> Option<usize> {
-        self.high_scores.iter().position(|&(_, s)| score > s)
+        self.scores().iter().position(|&(_, s)| score > s)
     }
 
     /// Game over with a qualifying score: open the entry page.
@@ -224,9 +264,14 @@ impl Menu {
         } else {
             self.new_high_text.clone()
         };
-        let last = self.high_scores.len() - 1;
-        self.high_scores[last] = (name, self.pending_score);
-        self.high_scores.sort_by_key(|e| std::cmp::Reverse(e.1));
+        let entry = (name, self.pending_score);
+        let table = match self.score_table {
+            ScoreTable::AstroRock => &mut self.high_scores,
+            ScoreTable::Traditional => &mut self.traditional_scores,
+        };
+        table.pop();
+        table.push(entry);
+        table.sort_by_key(|e| std::cmp::Reverse(e.1));
         self.settings_dirty = true;
         self.page = Page::HighScores;
     }
@@ -290,6 +335,17 @@ mod tests {
         menu.commit_high_score();
         assert_eq!(menu.high_scores[1], ("B".to_string(), 100));
         assert_eq!(menu.high_scores.len(), 5, "table stays five deep");
+    }
+
+    #[test]
+    fn the_two_modes_keep_separate_tables() {
+        let mut menu = Menu::new();
+        menu.score_table = ScoreTable::Traditional;
+        menu.start_high_score_entry(700);
+        menu.commit_high_score();
+        assert_eq!(menu.traditional_scores[0].1, 700);
+        assert_eq!(menu.high_scores[0].1, 0);
+        assert_eq!(menu.traditional_scores.len(), 5);
     }
 
     #[test]

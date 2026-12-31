@@ -14,13 +14,15 @@
 //! $env:ASTROROCK_BLESS_DEMOS="1"; cargo test -p astrorock-core --test demo_replay
 //! ```
 //!
-//! after VISUALLY confirming attract playback looks like a competent
-//! 1997 pilot (a desynced replay flies into rocks within seconds).
+//! after a deliberate change to the simulation, and only when that change
+//! explains every line that moved. The recordings desynced from the game
+//! before it shipped (see demo.rs), so most of these pilots die early:
+//! that is expected. The game's own demos are flown by bot.rs instead.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use astrorock_core::demo::Demo;
+use astrorock_core::demo::{Demo, DEMO_LEVELS};
 use astrorock_core::game::Game;
 
 fn demos_dir() -> PathBuf {
@@ -118,10 +120,8 @@ fn all_shipped_demos_replay_to_golden() {
         return;
     }
 
-    let golden = std::fs::read_to_string(golden_path()).expect(
-        "tests/demo_golden.txt missing - run once with ASTROROCK_BLESS_DEMOS=1 \
-         after visually verifying attract playback",
-    );
+    let golden = std::fs::read_to_string(golden_path())
+        .expect("tests/demo_golden.txt missing - run once with ASTROROCK_BLESS_DEMOS=1");
     let golden_lines: Vec<&str> = golden.lines().collect();
     let actual_lines: Vec<&str> = actual.lines().collect();
     assert_eq!(
@@ -145,4 +145,22 @@ fn replays_are_deterministic_across_runs() {
     assert_eq!(a.stream_fnv, b.stream_fnv);
     assert_eq!(a.end_sync, b.end_sync);
     assert_eq!(a.ended_dead, b.ended_dead);
+}
+
+#[test]
+fn the_new_demos_start_on_the_levels_the_originals_did() {
+    let mut paths: Vec<_> = std::fs::read_dir(demos_dir())
+        .expect("assets/demos")
+        .map(|e| e.expect("dir entry").path())
+        .filter(|p| p.extension().is_some_and(|e| e == "dat"))
+        .collect();
+    paths.sort();
+    let recorded: Vec<u32> = paths
+        .iter()
+        .map(|p| {
+            let bytes = std::fs::read(p).expect("read demo");
+            Demo::parse(&bytes).expect("parse demo").start_level
+        })
+        .collect();
+    assert_eq!(recorded, DEMO_LEVELS);
 }

@@ -35,8 +35,8 @@ production-ready. No `todo!()`, no `unimplemented!()`, no partial
 implementations. If dependencies aren't ready, implement them first.
 
 **Determinism is a feature.** The game is a deterministic 30 Hz lockstep
-simulation: demo playback (`demo/*.dat` = recorded inputs + periodic
-checksums) and any future net play depend on bit-identical behavior.
+simulation: the replay tests (`assets/demos/*.dat` = recorded inputs)
+and any future net play depend on bit-identical behavior.
 Consequences:
 - The shipped game compiles `CFixed` as `typedef float` (`USE_AS_FIXED
   0` in `Fixed.hpp`) — gameplay math is **f32**, not fixed-point. Port
@@ -48,14 +48,16 @@ Consequences:
   f32 bit patterns. The RNG (`rand.rs`) is wrapping-u32 bit-exact.
 - Update order, RNG draw order, and per-object `Check()` checksums match
   the C++ exactly.
-- Rust-recorded demos are deterministic across native + wasm. Whether
-  the 1997 MSVC/x87 demo checksums reproduce is settled empirically in
-  Phase 9 — if they diverge, root-cause before deciding anything.
+- The 31 recordings from 1996 predate the shipped physics, so even the
+  1997 game could not follow them. They are test input only: the
+  goldens in `tests/demo_golden.txt` pin OUR simulation. The demos a
+  player sees are flown live by the computer pilot (`bot.rs`), which
+  must draw no random numbers and hold only the player's six keys.
 
 **Test-first bug fixing.** 1) Write a failing test that reproduces the
 bug. 2) Fix it. 3) Confirm the test passes. Never commit a bug fix that
-isn't covered by a test. Once demo replay lands, the 27 shipped demos run
-in `cargo test` as the whole-game regression suite.
+isn't covered by a test. The 31 recorded demos run in `cargo test` as the
+whole-game regression suite.
 
 ## Porting workflow
 

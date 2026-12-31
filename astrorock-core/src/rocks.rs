@@ -31,6 +31,13 @@ const MED_HP: u32 = 110;
 // LITHP (50) is defined in the original but never assigned — little
 // rocks only ever get MED_HP via the MedP1 quirk (see module docs).
 
+/// No split throws a rock faster than this: the top speed the 1997 roll
+/// could give a little rock (8 on each axis).
+const MAX_SPLIT_SPEED: f32 = 11.3;
+/// How hard a split pushes its children off the parent's course, per axis.
+const MED_KICK: u32 = 4;
+const LIT_KICK: u32 = 5;
+
 const BIG_SCORE_ADD: u32 = 20;
 const MED_SCORE_ADD: u32 = 40;
 const LIT_SCORE_ADD: u32 = 50;
@@ -47,6 +54,43 @@ pub struct Rocks {
     pub num_lit: u32,
     max_big: u32,
     level_num_rocks: [u32; MAX_LEVELS],
+}
+
+/// The velocity of one rock out of a split (modern, by request): the
+/// parent's own, plus the random `push` the caller rolled. The 1997 split
+/// rolled a fresh velocity and forgot the parent's, so a rock drifting
+/// away could throw a piece straight back at the ship.
+///
+/// The push alone could still turn a slow rock around, so a child always
+/// keeps at least half of its parent's speed along the parent's course.
+pub(crate) fn split_velocity(parent: (f32, f32), push: (f32, f32), max_speed: f32) -> (f32, f32) {
+    let mut x = parent.0 + push.0;
+    let mut y = parent.1 + push.1;
+
+    let parent_speed = (parent.0 * parent.0 + parent.1 * parent.1).sqrt();
+    if parent_speed > 0.0 {
+        let (dir_x, dir_y) = (parent.0 / parent_speed, parent.1 / parent_speed);
+        let short = parent_speed * 0.5 - (x * dir_x + y * dir_y);
+        if short > 0.0 {
+            x += dir_x * short;
+            y += dir_y * short;
+        }
+    } else if x == 0.0 {
+        x = 1.0;
+    }
+
+    let speed = (x * x + y * y).sqrt();
+    if speed > max_speed {
+        x *= max_speed / speed;
+        y *= max_speed / speed;
+    }
+    (x, y)
+}
+
+/// The random push of a split, in the original's draw order: x, then y.
+fn split_push(kick: u32, rand: &mut Rand) -> (f32, f32) {
+    let x = (rand.rand_about0(kick) + 1) as f32;
+    (x, rand.rand_about0(kick) as f32)
 }
 
 impl Rocks {
@@ -204,6 +248,7 @@ impl Rocks {
             self.num_big -= 1;
             self.num_med += 2;
             let (x, y) = (sprite.x_pos, sprite.y_pos);
+            let parent = (sprite.x_delta, sprite.y_delta);
 
             let mut spawned = 0;
             let mut i = 0;
@@ -214,11 +259,8 @@ impl Rocks {
                     p.x_pos = x;
                     p.y_pos = y;
                     p.hp = MED_HP;
-                    p.x_delta = (net_rand.rand_about0(4) + 1) as f32;
-                    if p.x_delta == 0.0 {
-                        p.x_delta = 1.0;
-                    }
-                    p.y_delta = net_rand.rand_about0(4) as f32;
+                    (p.x_delta, p.y_delta) =
+                        split_velocity(parent, split_push(MED_KICK, net_rand), MAX_SPLIT_SPEED);
                     let frames = p.sequence().expect("seq").num_frames;
                     p.cur_frame = net_rand.rand(frames) as f32;
                     p.frame_advance = if net_rand.rand(2) != 0 { -1.0 } else { 1.0 };
@@ -251,6 +293,7 @@ impl Rocks {
             self.num_med -= 1;
             self.num_lit += 2;
             let (x, y) = (sprite.x_pos, sprite.y_pos);
+            let parent = (sprite.x_delta, sprite.y_delta);
 
             let mut spawned = 0;
             let mut i = 0;
@@ -261,11 +304,8 @@ impl Rocks {
                     p.x_pos = x;
                     p.y_pos = y;
                     p.hp = MED_HP; // original quirk (not LIT_HP)
-                    p.x_delta = (net_rand.rand_about0(8) + 1) as f32;
-                    if p.x_delta == 0.0 {
-                        p.x_delta = 1.0;
-                    }
-                    p.y_delta = net_rand.rand_about0(8) as f32;
+                    (p.x_delta, p.y_delta) =
+                        split_velocity(parent, split_push(LIT_KICK, net_rand), MAX_SPLIT_SPEED);
                     let frames = p.sequence().expect("seq").num_frames;
                     p.cur_frame = net_rand.rand(frames) as f32;
                     p.frame_advance = if net_rand.rand(2) != 0 { -1.0 } else { 1.0 };
@@ -401,6 +441,82 @@ mod tests {
         let score = rocks.damage_big(idx2, 10, &mut nr, &w, &mut ex, &mut ev);
         assert_eq!(score, 0);
         assert_eq!(rocks.big[idx2].hp, BIG_HP - 10);
+    }
+
+    /// Split every kind of rock many times and hand back each child's
+    /// velocity next to its parent's.
+    fn split_many(class: usize, parent: (f32, f32)) -> Vec<(f32, f32)> {
+        let mut rocks = Rocks::new();
+        let mut nr = Rand::new();
+        let w = world();
+        let mut ex = Explosions::new();
+        let mut ev = Events::new();
+        let mut children = Vec::new();
+        for _ in 0..200 {
+            for s in rocks
+                .big
+                .iter_mut()
+                .chain(&mut rocks.med)
+                .chain(&mut rocks.lit)
+            {
+                s.visible = false;
+            }
+            (rocks.num_big, rocks.num_med, rocks.num_lit) = (1, 1, 0);
+            let rock = [&mut rocks.big[0], &mut rocks.med[0]]
+                .into_iter()
+                .nth(class)
+                .unwrap();
+            rock.visible = true;
+            rock.hp = 1;
+            (rock.x_delta, rock.y_delta) = parent;
+            let pieces = if class == 0 {
+                rocks.damage_big(0, 9999, &mut nr, &w, &mut ex, &mut ev);
+                &rocks.med
+            } else {
+                rocks.damage_med(0, 9999, &mut nr, &w, &mut ex, &mut ev);
+                &rocks.lit
+            };
+            children.extend(
+                pieces
+                    .iter()
+                    .filter(|s| s.visible)
+                    .map(|s| (s.x_delta, s.y_delta)),
+            );
+        }
+        assert_eq!(children.len(), 400);
+        children
+    }
+
+    #[test]
+    fn split_rocks_carry_on_the_way_their_parent_was_going() {
+        for class in [0, 1] {
+            for parent in [(6.0f32, 0.0f32), (-5.0, 4.0), (1.0, 0.0), (0.0, -8.0)] {
+                let speed = (parent.0 * parent.0 + parent.1 * parent.1).sqrt();
+                let children = split_many(class, parent);
+                for &(x, y) in &children {
+                    let forward = (x * parent.0 + y * parent.1) / speed;
+                    assert!(
+                        forward >= speed * 0.49,
+                        "class {class}: parent {parent:?} threw a child back: ({x}, {y})"
+                    );
+                    let s = (x * x + y * y).sqrt();
+                    assert!(s <= MAX_SPLIT_SPEED + 0.01, "child too fast: {s}");
+                }
+                // Still a split: the children go their own ways.
+                assert!(
+                    children
+                        .iter()
+                        .any(|c| (c.0 - children[0].0).abs() > 1.0
+                            || (c.1 - children[0].1).abs() > 1.0),
+                    "every child took the same path"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_standing_rock_still_splits_into_moving_ones() {
+        assert!(split_many(0, (0.0, 0.0)).iter().all(|c| c.0 != 0.0));
     }
 
     #[test]

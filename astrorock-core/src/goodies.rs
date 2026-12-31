@@ -186,6 +186,11 @@ impl Goodies {
         }
     }
 
+    /// The goodies in play, for the computer pilot.
+    pub(crate) fn in_play(&self) -> impl Iterator<Item = &Sprite> {
+        self.pools.iter().flatten().filter(|s| s.visible)
+    }
+
     /// `GoodiesCheck` — same order as draw.
     pub fn check(&self) -> f32 {
         let mut sum = 0.0f32;

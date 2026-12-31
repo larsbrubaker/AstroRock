@@ -37,6 +37,8 @@ pub struct Settings {
     /// `GlobalHighScores` — 5 entries, name + score, sorted
     /// descending (`HSListInit(5,15)`; fresh slots are "EMPTY"/0).
     pub high_scores: Vec<(String, u32)>,
+    /// Traditional mode's table, the same shape.
+    pub traditional_scores: Vec<(String, u32)>,
     /// Touch-plate size preset ("S"/"M"/"L"/"XL").
     pub touch_size: String,
 }
@@ -44,6 +46,13 @@ pub struct Settings {
 /// The 1997 fresh-install table.
 pub fn default_high_scores() -> Vec<(String, u32)> {
     vec![("EMPTY".to_string(), 0); 5]
+}
+
+/// A stored table made whole: always exactly five entries, sorted.
+fn five_scores(mut scores: Vec<(String, u32)>) -> Vec<(String, u32)> {
+    scores.resize(5, ("EMPTY".to_string(), 0));
+    scores.sort_by_key(|e| std::cmp::Reverse(e.1));
+    scores
 }
 
 impl Default for Settings {
@@ -62,6 +71,7 @@ impl Default for Settings {
             master_volume: 1.0,
             music_volume: 1.0,
             high_scores: default_high_scores(),
+            traditional_scores: default_high_scores(),
             touch_size: "M".to_string(),
         }
     }
@@ -172,12 +182,8 @@ impl crate::game::Game {
             self.menu.music_volume = s.music_volume.clamp(0.0, 1.0);
             self.music_on = s.music_on;
             self.sfx_on = s.sfx_on;
-            // The table is always exactly five entries, sorted.
-            let mut scores = s.high_scores;
-            scores.resize(5, ("EMPTY".to_string(), 0));
-            scores.truncate(5);
-            scores.sort_by_key(|e| std::cmp::Reverse(e.1));
-            self.menu.high_scores = scores;
+            self.menu.high_scores = five_scores(s.high_scores);
+            self.menu.traditional_scores = five_scores(s.traditional_scores);
             self.touch_size = crate::chrome::TouchSize::from_label(&s.touch_size);
         }
         self.settings_store = Some(store);
@@ -196,6 +202,7 @@ impl crate::game::Game {
         s.music_on = self.music_on;
         s.sfx_on = self.sfx_on;
         s.high_scores = self.menu.high_scores.clone();
+        s.traditional_scores = self.menu.traditional_scores.clone();
         s.touch_size = self.touch_size.label().to_string();
         store.save(&s.to_json());
     }

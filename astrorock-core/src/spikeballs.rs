@@ -388,6 +388,25 @@ impl SpikeBalls {
         Some(Rect::new(x - half, y - half, x + half, y + half))
     }
 
+    /// Whether ball `i` takes full damage: only while it is open.
+    pub(crate) fn is_open(&self, i: usize) -> bool {
+        self.attacking[i] != Attack::None
+    }
+
+    /// The blast an open ball is about to set off, for the computer pilot:
+    /// (half the box's side, beats until it goes).
+    pub(crate) fn coming_blast(&self, i: usize) -> Option<(f32, u32)> {
+        let frame = self.pool[i].cur_frame as u32;
+        let closing = 10;
+        let beats = match self.attacking[i] {
+            Attack::None => return None,
+            Attack::Open => 69u32.saturating_sub(frame) + self.attack_pause_delay + closing,
+            Attack::Charging => self.attack_pause[i] + closing,
+            Attack::Close => frame.saturating_sub(60),
+        };
+        Some((self.explo_dist as f32 / 2.0, beats))
+    }
+
     pub fn slots(&self) -> usize {
         MAX_SPIKEBALLS
     }

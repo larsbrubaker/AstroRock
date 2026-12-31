@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Traditional: a new game on the start screen that plays like the 1979
+  arcade original. One fixed screen that wraps at the edges, one hit
+  loses the ship, three ships and another every 10,000 points, four
+  shots at a time, rocks worth 20, 50 and 100, and a big and a small
+  saucer. The shield key is hyperspace. It keeps its own high scores,
+  next to the others on the High Scores page, and does not report to a
+  hosting page's scoreboard. AstroRock itself plays as before.
+- When a rock splits, the pieces keep the velocity of the rock they came
+  from and each adds a push of its own. They used to start over in a
+  random direction, so a piece could fly straight back at the ship.
+- Demos are played live by a computer pilot. Each of the 31 starts on
+  the level its 1996 original did, in a new world, so no two are alike.
+  The old recordings were made before the game's physics were finished
+  and lost the ship within seconds; they remain as test input.
 - A page that hosts the web build can keep a scoreboard: when a run
   ends (the last ship lost, or the player quits) and GAME OVER
   appears, the page gets a DOM event with the run's score, `window`

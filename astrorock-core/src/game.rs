@@ -19,7 +19,7 @@ use agg_gui::event::Key;
 use web_time::Instant;
 
 use crate::assets;
-use crate::audio::{self, AudioSink, LoopKind, VoicePlayer};
+use crate::audio::{AudioSink, VoicePlayer};
 use crate::bombers::Bombers;
 use crate::collide::{self, CollideCtx};
 use crate::events::Events;
@@ -71,8 +71,10 @@ pub(crate) enum Screen {
     /// Level cleared: iris shut, then the bonus tally.
     Intermission,
     GameOver,
-    /// `STATE_PLAYINGDEMO` — a shipped recording plays back.
+    /// `STATE_PLAYINGDEMO` — the computer pilot plays (demo.rs).
     Demo,
+    /// The 1979 rules (traditional/): its own simulation.
+    Traditional,
 }
 
 pub struct Game {
@@ -115,14 +117,14 @@ pub struct Game {
     pub(crate) need_add_player: bool,
     pub(crate) game_over_pause: i32,
     /// `ResetMusicFrequencyDelay` + whether the slowdown engaged.
-    music_freq_delay: i32,
-    music_slow: bool,
+    pub(crate) music_freq_delay: i32,
+    pub(crate) music_slow: bool,
     /// The rate actually sent to the sink (ramps back up on release).
-    music_rate: f32,
+    pub(crate) music_rate: f32,
     /// `PausedSoundPlayer` — the delayed one-liner slot, ticked per
     /// beat; the due line waits here for the next audio pump.
-    voice: VoicePlayer,
-    due_voice: Option<crate::audio::SfxId>,
+    pub(crate) voice: VoicePlayer,
+    pub(crate) due_voice: Option<crate::audio::SfxId>,
     /// `PrevScore` + `NumFramesLookScore` — the carnage-voice window.
     pub(crate) prev_score: u32,
     carnage_counter: u32,
@@ -132,15 +134,17 @@ pub struct Game {
     pub sfx_on: bool,
     /// The start screen (menu.rs).
     pub(crate) menu: Menu,
-    /// Active demo playback: (embedded index, next beat).
-    pub(crate) demo_run: Option<(usize, usize)>,
-    /// `LastDemo` — don't repeat the same recording back to back.
+    /// The demo in progress (demo.rs).
+    pub(crate) demo_run: Option<crate::demo::DemoRun>,
+    /// `LastDemo` — don't repeat the same demo back to back.
     pub(crate) last_demo: usize,
     /// MSVC `rand()` (never srand'd — seed 1): burns the randomized
     /// LocalRand/NetRand draw counts at `START_ONEPLAYER`.
     pub(crate) crt_seed: u32,
     /// The modern `Astro.cfg` (file on native, localStorage on wasm).
     pub(crate) settings_store: Option<Box<dyn SettingsStore>>,
+    /// The Traditional run in play or paused.
+    pub(crate) traditional: Option<crate::traditional::Traditional>,
     /// Tells the platform when a run ends (run_report.rs).
     pub(crate) run_reports: crate::run_report::RunReports,
     /// Mobile virtual-gamepad buttons currently held (OR'd into the
@@ -161,6 +165,13 @@ pub struct Game {
 
 /// One second at 30 Hz — the post-death respawn lockout.
 pub(crate) const RESPAWN_DELAY: i32 = 30;
+
+/// A seed from the clock, for what should differ from one play to the next.
+pub(crate) fn entropy_seed() -> u32 {
+    web_time::SystemTime::now()
+        .duration_since(web_time::SystemTime::UNIX_EPOCH)
+        .map_or(1, |t| (t.as_micros() as u32).wrapping_mul(0x9E37_79B1))
+}
 
 impl Game {
     pub fn new(audio: Option<Box<dyn AudioSink>>) -> Self {
@@ -247,6 +258,7 @@ impl Game {
             last_demo: usize::MAX,
             crt_seed: 1,
             settings_store: None,
+            traditional: None,
             run_reports: crate::run_report::RunReports::default(),
             touch: TouchHeld::default(),
             tilt_target: None,
@@ -391,24 +403,7 @@ impl Game {
                     }
                 }
                 Screen::Demo => {
-                    let done = if let Some((which, beat)) = self.demo_run {
-                        let demos = crate::demo::embedded_demos();
-                        let demo =
-                            crate::demo::Demo::parse(demos[which]).expect("embedded demo parses");
-                        // `DemoUpdate >= NumDemoUpdates + (!visible * 30)`.
-                        let grace = if self.ship.sprite.visible { 0 } else { 30 };
-                        if beat < demo.key_flags.len() + grace {
-                            let flags = demo.key_flags.get(beat).copied().unwrap_or(0);
-                            self.demo_beat(flags);
-                            self.demo_run = Some((which, beat + 1));
-                            false
-                        } else {
-                            true
-                        }
-                    } else {
-                        true
-                    };
-                    if done {
+                    if !self.demo_run_beat() {
                         self.end_demo();
                     }
                 }
@@ -419,6 +414,7 @@ impl Game {
                     self.playing_transitions();
                     self.sim_beat(clip);
                 }
+                Screen::Traditional => self.traditional_beat(),
                 Screen::Intermission => self.intermission_beat(clip),
                 Screen::GameOver => {
                     // Exit check, `GameOverPause++`, `AdvanceFrames` —
@@ -650,68 +646,6 @@ impl Game {
         }
     }
 
-    /// Drain the beat's events into the platform sink.
-    fn pump_audio(&mut self) {
-        // Turn the frame's events into sound; drain regardless so the
-        // queue can't grow unbounded when running silent or muted.
-        if let Some(sink) = self.audio.as_deref_mut() {
-            if self.sfx_on {
-                audio::dispatch(
-                    &mut self.events,
-                    sink,
-                    &mut self.local_rand,
-                    &mut self.voice,
-                );
-                // A line that came due this frame's beats plays now.
-                if let Some(sfx) = self.due_voice.take() {
-                    sink.play_voice(sfx);
-                }
-            } else {
-                for _ in self.events.drain() {}
-                self.due_voice = None;
-            }
-            // The Config Sound sliders scale the built-in headroom.
-            sink.set_volumes(self.menu.master_volume, self.menu.music_volume);
-            let playing = matches!(self.state, Screen::Playing | Screen::Demo);
-            let alive = playing && self.ship.sprite.visible;
-            sink.set_loop(
-                LoopKind::Thrust,
-                self.sfx_on && alive && self.ship.thrusting,
-            );
-            sink.set_loop(
-                LoopKind::Shield,
-                self.sfx_on && alive && self.ship.shield_on,
-            );
-            // The spikeball charge whines, one per ball, pitch rising
-            // with the simulated `SetFrequency` ramp.
-            for i in 0..crate::spikeballs::MAX_SPIKEBALLS {
-                let rate = if self.sfx_on && playing {
-                    self.spikeballs.charge_rate(i)
-                } else {
-                    None
-                };
-                sink.set_charge(i, rate);
-            }
-            // The original starts the music stream at init and restarts
-            // it from the main loop forever — attract mode included.
-            sink.set_music(self.music_on);
-            // The record grab is instant; the recovery spins back up.
-            let target = if self.music_slow {
-                audio::MUSIC_SLOW_RATE
-            } else {
-                1.0
-            };
-            if target < self.music_rate {
-                self.music_rate = target;
-            } else if self.music_rate < target {
-                self.music_rate = (self.music_rate + audio::MUSIC_RAMP_STEP).min(target);
-            }
-            sink.set_music_rate(self.music_rate);
-        } else {
-            for _ in self.events.drain() {}
-        }
-    }
-
     /// The composed indexed back buffer (the widget's upload source,
     /// tests, and the `dump_frame` inspection example).
     pub fn screen(&self) -> &Frame {
@@ -769,7 +703,7 @@ impl Game {
                 if down {
                     match self.state {
                         // The requested flow: Esc pauses into options.
-                        Screen::Playing => {
+                        Screen::Playing | Screen::Traditional => {
                             self.menu.show_options_from_game();
                             self.state = Screen::Menu;
                         }

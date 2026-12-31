@@ -49,6 +49,11 @@ impl Game {
             return;
         }
 
+        if let (Screen::Traditional, Some(run)) = (self.state, &self.traditional) {
+            run.draw(&mut self.screen);
+            return;
+        }
+
         let iris = self.state == Screen::Intermission && self.inter.close_level > 0;
         let tally = self.state == Screen::Intermission && !iris;
         let on_screen = self.on_screen();
@@ -94,7 +99,7 @@ impl Game {
         }
 
         match self.state {
-            Screen::Menu => unreachable!("handled above"),
+            Screen::Menu | Screen::Traditional => {}
             Screen::Demo => {
                 // `STATE_PLAYINGDEMO` draws the full play field.
                 self.ship

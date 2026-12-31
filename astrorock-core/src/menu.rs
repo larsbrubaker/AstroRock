@@ -21,6 +21,8 @@ use crate::events::{Events, GameEvent};
 use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::input::{Binding, Bindings};
+use crate::menu_buttons::{all_buttons, Button, ButtonId};
+use crate::menu_pages::ScoreTable;
 use crate::palette::{FadeBlits, Palette};
 use crate::rand::Rand;
 use crate::showcase::Showcase;
@@ -61,6 +63,7 @@ pub enum MenuAction {
     StartGame {
         level: u32,
     },
+    StartTraditional,
     PlayDemo,
     Quit,
     /// Close the menu and unfreeze the game (Esc-from-game flow).
@@ -70,70 +73,12 @@ pub enum MenuAction {
     EndGame,
 }
 
-pub(crate) struct Button {
-    up: Frame,
-    down: Frame,
-    x: i32,
-    y: i32,
-    id: ButtonId,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum ButtonId {
-    StartGame,
-    NetRock,
-    ViewHigh,
-    Credits,
-    Config,
-    Help,
-    Quit,
-    Demo,
-    Done,
-    LevelDown,
-    LevelUp,
-    CfgKeys,
-    CfgSound,
-    QuitYes,
-    QuitNo,
-    /// The Config Controls key rows (`SetTurnLeftKey` ..).
-    KeyLeft,
-    KeyRight,
-    KeyThrust,
-    KeyFire,
-    KeyShield,
-    KeyBomb,
-    /// Help-page subject pager (`HelpLeft`/`HelpRight`).
-    HelpLeft,
-    HelpRight,
-}
-
-impl Button {
-    fn new(art: [&[u8]; 2], x: i32, y: i32, id: ButtonId) -> Self {
-        Self {
-            up: assets::frame_from_indexed_png(art[0]),
-            down: assets::frame_from_indexed_png(art[1]),
-            x,
-            y,
-            id,
-        }
-    }
-
-    fn contains_at(&self, at: (i32, i32), x: i32, y: i32) -> bool {
-        x >= at.0 && x < at.0 + self.up.width && y >= at.1 && y < at.1 + self.up.height
-    }
-
-    fn draw_at(&self, screen: &mut Frame, at: (i32, i32), pressed: bool) {
-        let art = if pressed { &self.down } else { &self.up };
-        screen.blit(art, &art.bounds(), at.0, at.1, BlitMode::Transparent0);
-    }
-}
-
 pub struct Menu {
     backdrop: Frame,
     pub palette: Palette,
     reallyq: Frame,
     pub(crate) font: Font,
-    buttons: Vec<Button>,
+    pub(crate) buttons: Vec<Button>,
     pub(crate) page: Page,
     /// Buttons fire on release over the same button (`ButtonCheck`).
     pressed: Option<ButtonId>,
@@ -161,6 +106,10 @@ pub struct Menu {
     pub(crate) cur_help: usize,
     /// `GlobalHighScores` — 5 (name, score), sorted descending.
     pub high_scores: Vec<(String, u32)>,
+    /// The same for Traditional mode, whose points are on another scale.
+    pub traditional_scores: Vec<(String, u32)>,
+    /// The table the high-score pages are on.
+    pub(crate) score_table: ScoreTable,
     /// `NewHighText` + the score awaiting entry.
     pub(crate) new_high_text: String,
     pub(crate) pending_score: u32,
@@ -174,41 +123,12 @@ pub struct Menu {
 
 impl Menu {
     pub fn new() -> Self {
-        // The shipped coordinates from StartScreenInit.
-        let buttons = vec![
-            Button::new(assets::STRGM_PNG, 245, 232, ButtonId::StartGame),
-            Button::new(assets::NETR_PNG, 136, 272, ButtonId::NetRock),
-            Button::new(assets::VHIGH_PNG, 136, 312, ButtonId::ViewHigh),
-            Button::new(assets::CRED_PNG, 136, 352, ButtonId::Credits),
-            Button::new(assets::CONFIG_PNG, 344, 272, ButtonId::Config),
-            Button::new(assets::HELP_PNG, 344, 312, ButtonId::Help),
-            Button::new(assets::QUIT_PNG, 344, 352, ButtonId::Quit),
-            Button::new(assets::DEMO_PNG, 295, 390, ButtonId::Demo),
-            Button::new(assets::DONE_PNG, 245, 370, ButtonId::Done),
-            Button::new(assets::BUTTONL_PNG, 350, 254, ButtonId::LevelDown),
-            Button::new(assets::BUTTONR_PNG, 400, 254, ButtonId::LevelUp),
-            Button::new(assets::CFGKEYS_PNG, 245, 284, ButtonId::CfgKeys),
-            Button::new(assets::CFGSND_PNG, 245, 324, ButtonId::CfgSound),
-            Button::new(assets::YES_PNG, 136, 310, ButtonId::QuitYes),
-            Button::new(assets::NO_PNG, 344, 310, ButtonId::QuitNo),
-            // Config Controls rows: CONFIGTOP 242 + CONFIGSKIP 30 per
-            // row; left column x=136, right column x=344.
-            Button::new(assets::TURNL_PNG, 136, 272, ButtonId::KeyLeft),
-            Button::new(assets::FIREBTN_PNG, 136, 302, ButtonId::KeyFire),
-            Button::new(assets::THRUSTBTN_PNG, 136, 332, ButtonId::KeyThrust),
-            Button::new(assets::TURNR_PNG, 344, 272, ButtonId::KeyRight),
-            Button::new(assets::BLADE_PNG, 344, 302, ButtonId::KeyBomb),
-            Button::new(assets::SHIELDBTN_PNG, 344, 332, ButtonId::KeyShield),
-            // Help pager at (218/418, HELPTOP + 5).
-            Button::new(assets::BUTTONL_PNG, 218, 375, ButtonId::HelpLeft),
-            Button::new(assets::BUTTONR_PNG, 418, 375, ButtonId::HelpRight),
-        ];
         Self {
             backdrop: assets::frame_from_indexed_png(assets::START_PNG),
             palette: assets::palette_from_indexed_png(assets::START_PNG),
             reallyq: assets::frame_from_indexed_png(assets::REALLYQ_PNG),
             font: Font::astro(),
-            buttons,
+            buttons: all_buttons(),
             page: Page::Main,
             pressed: None,
             cursor: (-1, -1),
@@ -224,6 +144,8 @@ impl Menu {
             settings_dirty: false,
             cur_help: 0,
             high_scores: crate::settings::default_high_scores(),
+            traditional_scores: crate::settings::default_high_scores(),
+            score_table: ScoreTable::AstroRock,
             new_high_text: String::new(),
             pending_score: 0,
             flash: 0,
@@ -240,72 +162,6 @@ impl Menu {
         self.showcase
             .update(local_rand, events, self.page != Page::Help);
         self.flash = self.flash.wrapping_add(1);
-    }
-
-    /// Which buttons live on the current page. On wasm there is no
-    /// process to quit, so Quit disappears from the main page (and
-    /// Credits recenters via `button_pos`).
-    fn page_buttons(&self) -> &'static [ButtonId] {
-        match self.page {
-            #[cfg(target_arch = "wasm32")]
-            Page::Main => &[
-                ButtonId::StartGame,
-                ButtonId::NetRock,
-                ButtonId::ViewHigh,
-                ButtonId::Credits,
-                ButtonId::Config,
-                ButtonId::Help,
-                ButtonId::Demo,
-            ],
-            #[cfg(not(target_arch = "wasm32"))]
-            Page::Main => &[
-                ButtonId::StartGame,
-                ButtonId::NetRock,
-                ButtonId::ViewHigh,
-                ButtonId::Credits,
-                ButtonId::Config,
-                ButtonId::Help,
-                ButtonId::Quit,
-                ButtonId::Demo,
-            ],
-            // Opened mid-game, the config page grows a Quit button —
-            // the way back to the original's `STATE_REALLYENDGAME`
-            // "end this game?" confirm.
-            Page::Config if self.from_game => &[
-                ButtonId::LevelDown,
-                ButtonId::LevelUp,
-                ButtonId::CfgKeys,
-                ButtonId::CfgSound,
-                ButtonId::Done,
-                ButtonId::Quit,
-            ],
-            Page::Config => &[
-                ButtonId::LevelDown,
-                ButtonId::LevelUp,
-                ButtonId::CfgKeys,
-                ButtonId::CfgSound,
-                ButtonId::Done,
-            ],
-            Page::ConfigKeys => &[
-                ButtonId::KeyLeft,
-                ButtonId::KeyFire,
-                ButtonId::KeyThrust,
-                ButtonId::KeyRight,
-                ButtonId::KeyBomb,
-                ButtonId::KeyShield,
-                ButtonId::Done,
-            ],
-            // `STATE_GETAKEY` shows only the prompt; `STATE_CONFIG_
-            // SOUND`'s sliders are custom-drawn (menu_config.rs).
-            Page::GetKey(_) => &[],
-            Page::ConfigSound => &[ButtonId::Done],
-            Page::Credits => &[ButtonId::Done],
-            Page::Help => &[ButtonId::HelpLeft, ButtonId::HelpRight, ButtonId::Done],
-            Page::HighScores => &[ButtonId::Done],
-            Page::NewHighScore => &[],
-            Page::NetSoon => &[ButtonId::Done],
-            Page::ReallyQuit => &[ButtonId::QuitYes, ButtonId::QuitNo],
-        }
     }
 
     /// Boot / return-to-menu entry (`ScreenState = STATE_MAIN`).
@@ -437,6 +293,7 @@ impl Menu {
             ButtonId::StartGame => Some(MenuAction::StartGame {
                 level: self.start_level,
             }),
+            ButtonId::Traditional => Some(MenuAction::StartTraditional),
             ButtonId::Demo => Some(MenuAction::PlayDemo),
             ButtonId::Config => {
                 self.page = Page::Config;
@@ -523,6 +380,10 @@ impl Menu {
                 self.showcase.switch_to(self.cur_help);
                 None
             }
+            ButtonId::HelpLeft | ButtonId::HelpRight if self.page == Page::HighScores => {
+                self.score_table = self.score_table.other();
+                None
+            }
             ButtonId::HelpLeft => {
                 if self.cur_help > 0 {
                     self.cur_help -= 1;
@@ -547,31 +408,6 @@ impl Menu {
                 None
             }
         }
-    }
-
-    fn button(&self, id: ButtonId) -> &Button {
-        self.buttons.iter().find(|b| b.id == id).expect("button")
-    }
-
-    /// Where a button sits on the CURRENT page. The 1997 coordinates
-    /// are the default; the from-game config page (which has no 1997
-    /// counterpart) rearranges its bottom row so Quit doesn't overlap
-    /// Done — side by side in the main page's two columns.
-    fn button_pos(&self, id: ButtonId) -> (i32, i32) {
-        if self.from_game && self.page == Page::Config {
-            match id {
-                ButtonId::Done => return (136, 370),
-                ButtonId::Quit => return (344, 370),
-                _ => {}
-            }
-        }
-        // Quit is hidden on wasm — Credits centers into its row.
-        #[cfg(target_arch = "wasm32")]
-        if self.page == Page::Main && id == ButtonId::Credits {
-            return (245, 352);
-        }
-        let b = self.button(id);
-        (b.x, b.y)
     }
 
     /// Draw the whole page into the 640x480 screen. `fades` is the
@@ -675,16 +511,35 @@ mod tests {
     fn click_fires_on_release_over_the_same_button() {
         let mut menu = Menu::new();
         let mut ev = Events::new();
-        // Start Game button lives at (245, 232).
-        menu.on_mouse_down(250, 240);
+        // Start Game button lives at (136, 232).
+        menu.on_mouse_down(150, 240);
         assert!(menu.pressed.is_some());
         // Release elsewhere: no action (ButtonCheck semantics).
         assert_eq!(menu.on_mouse_up(10, 10, &mut ev), None);
 
-        menu.on_mouse_down(250, 240);
-        let action = menu.on_mouse_up(251, 241, &mut ev);
+        menu.on_mouse_down(150, 240);
+        let action = menu.on_mouse_up(151, 241, &mut ev);
         assert_eq!(action, Some(MenuAction::StartGame { level: 0 }));
         assert!(ev.drain().next().is_some(), "click sound queued");
+    }
+
+    #[test]
+    fn traditional_has_its_own_button_beside_start_game() {
+        let mut menu = Menu::new();
+        let mut ev = Events::new();
+        menu.on_mouse_down(350, 240);
+        assert_eq!(
+            menu.on_mouse_up(350, 240, &mut ev),
+            Some(MenuAction::StartTraditional)
+        );
+        // Its label is really there, in both states.
+        let button = menu.button(ButtonId::Traditional);
+        let plain = menu.button(ButtonId::Credits);
+        for (ours, theirs) in button.art().into_iter().zip(plain.art()) {
+            assert_eq!(ours.bounds(), theirs.bounds());
+            assert_ne!(ours.bits, theirs.bits);
+            assert!((40..120).any(|x| ours.get(x, 12) != 0), "no label");
+        }
     }
 
     #[test]
