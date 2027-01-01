@@ -11,11 +11,13 @@ use agg_gui::draw_ctx::DrawCtx;
 use agg_gui::event::{Event, EventResult, Key};
 use agg_gui::geometry::{Rect as GuiRect, Size};
 use agg_gui::text::Font;
+use agg_gui::touch_points::TouchPoint;
 use agg_gui::widget::Widget;
 
 use crate::audio::AudioSink;
 use crate::chrome::{self, Thumb};
 use crate::game::{Game, SCREEN_H, SCREEN_W};
+use crate::touch_input::TouchHeld;
 
 /// Font Awesome, for the chrome-button icons.
 const ICON_FONT_BYTES: &[u8] = include_bytes!("../assets/fa.ttf");
@@ -42,8 +44,6 @@ pub struct TitleScreen {
     touch_layout: Option<chrome::TouchRects>,
     /// Gamepad buttons last frame — Start/Select fire on the edge.
     prev_pad_buttons: u32,
-    /// Touch holds last frame — edges drive the arcade name entry.
-    prev_touch: crate::touch_input::TouchHeld,
     /// The gear's panel is open: sound, full screen, button size.
     panel_open: bool,
 }
@@ -85,7 +85,6 @@ impl TitleScreen {
             game_rect: (0.0, 0.0, 1.0, 1.0),
             touch_layout: None,
             prev_pad_buttons: 0,
-            prev_touch: crate::touch_input::TouchHeld::default(),
             panel_open: false,
         }
     }
@@ -201,54 +200,62 @@ impl Widget for TitleScreen {
             })
             .unwrap_or(false);
 
+        // Every finger that came down since the last paint, taken each time
+        // so that none is left over from long ago.
+        let landed = agg_gui::touch_points::take_landed();
+
         // Mobile: plain hold buttons — rotate pair under the left
         // thumb, fire/thrust/shield under the right (tilt steering
         // retired; it never matched the 30 Hz ship feel).
         let touch_mode = agg_gui::input_profile::is_mobile_touch();
         let touch_ui = if touch_mode {
-            let fingers = agg_gui::touch_points::active();
-            let held = match &self.touch_layout {
+            let under = |fingers: &[TouchPoint]| match &self.touch_layout {
                 Some(t) => {
                     let over = |thumb| {
-                        let at = |p: &agg_gui::geometry::Point| t.thumb_at(p.x, p.y);
-                        fingers.iter().any(|f| at(&f.pos) == Some(thumb))
+                        let at = |f: &TouchPoint| t.thumb_at(f.pos.x, f.pos.y);
+                        fingers.iter().any(|f| at(f) == Some(thumb))
                     };
-                    crate::touch_input::TouchHeld {
+                    TouchHeld {
                         left: over(Thumb::Left),
                         right: over(Thumb::Right),
-                        fire: over(Thumb::Fire) || pad_fire,
-                        thrust: over(Thumb::Thrust) || pad_thrust,
-                        shield: over(Thumb::Shield) || pad_shield,
-                        bomb: pad_bomb,
+                        fire: over(Thumb::Fire),
+                        thrust: over(Thumb::Thrust),
+                        shield: over(Thumb::Shield),
+                        bomb: false,
                     }
                 }
-                None => crate::touch_input::TouchHeld::default(),
+                None => TouchHeld::default(),
             };
-            // Fresh press EDGES drive the arcade name entry.
-            self.game.touch_edges(
-                held.left && !self.prev_touch.left,
-                held.right && !self.prev_touch.right,
-                held.fire && !self.prev_touch.fire,
-                held.thrust && !self.prev_touch.thrust,
-            );
-            self.prev_touch = held;
-            self.game.set_touch(held);
+            let tapped = under(&landed);
+            let fingers = under(&agg_gui::touch_points::active());
+            let held = TouchHeld {
+                fire: fingers.fire || pad_fire,
+                thrust: fingers.thrust || pad_thrust,
+                shield: fingers.shield || pad_shield,
+                bomb: pad_bomb,
+                ..fingers
+            };
+            let fresh = self.game.set_touch(held, tapped);
+            // The arcade name entry goes by presses.
+            self.game
+                .touch_edges(fresh.left, fresh.right, fresh.fire, fresh.thrust);
             Some(chrome::TouchUi {
-                held,
+                held: self.game.touch,
                 size: self.game.touch_size,
                 panel_open: self.panel_open,
             })
         } else {
             // Desktop: no touch chrome, but a connected pad still
             // fires through the same lane.
-            self.game.set_touch(crate::touch_input::TouchHeld {
+            let pad = TouchHeld {
                 left: false,
                 right: false,
                 shield: pad_shield,
                 fire: pad_fire,
                 thrust: pad_thrust,
                 bomb: pad_bomb,
-            });
+            };
+            self.game.set_touch(pad, TouchHeld::default());
             None
         };
 

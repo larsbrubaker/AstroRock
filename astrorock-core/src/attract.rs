@@ -127,11 +127,12 @@ mod tests {
             |g, n| g.on_mouse_move(30 + n, 30),
             |g, _| g.on_mouse_down(5, 5),
             |g, _| {
-                g.set_touch(TouchHeld {
+                let left = TouchHeld {
                     left: true,
                     ..Default::default()
-                });
-                g.set_touch(TouchHeld::default());
+                };
+                g.set_touch(left, TouchHeld::default());
+                g.set_touch(TouchHeld::default(), TouchHeld::default());
             },
         ];
         for touch in touches {

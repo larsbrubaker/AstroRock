@@ -514,7 +514,7 @@ impl Game {
     pub(crate) fn player_beat(&mut self, clip: Rect) {
         let turn = self.turn_keys.take_beat();
         let held = self.keys;
-        self.keys = self.taps.beat(held);
+        self.keys = self.beat_keys();
         self.sim_beat(clip, turn);
         self.keys = held;
     }
@@ -523,22 +523,19 @@ impl Game {
     /// intermission iris, and under the GAME OVER overlay. `turn` is the
     /// ship's for the beat, as in `ShipInputs`.
     pub(crate) fn sim_beat(&mut self, clip: Rect, turn: f32) {
-        // Touch buttons and tilt steering merge into the key state —
-        // but only for live play; demo playback feeds `keys` directly
-        // and must never see local inputs. The stick heading SNAPS
-        // (touch_input.rs) rather than chasing with rotate keys.
-        let touch = if self.state == Screen::Demo {
-            TouchHeld::default()
-        } else {
+        // Tilt steers only live play: a demo must never see local
+        // inputs. The stick heading SNAPS (touch_input.rs) rather than
+        // chasing with rotate keys. Touch buttons are in `keys` already
+        // ([`Self::beat_keys`]).
+        if self.state != Screen::Demo {
             self.apply_tilt_heading();
-            self.touch
-        };
+        }
         self.ship.set_inputs(ShipInputs {
             turn,
-            thrust: self.keys.thrust || touch.thrust,
-            shield: self.keys.shield || touch.shield,
-            fire: self.keys.fire || touch.fire,
-            bomb: self.keys.bomb || touch.bomb,
+            thrust: self.keys.thrust,
+            shield: self.keys.shield,
+            fire: self.keys.fire,
+            bomb: self.keys.bomb,
         });
 
         // `AdvanceFrames` order: Explosions FIRST, then Rocks, then

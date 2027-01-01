@@ -13,6 +13,8 @@ impl Game {
     }
 
     pub(crate) fn traditional_beat(&mut self) {
+        let keys = self.beat_keys();
+        let turn = self.turn_keys.take_beat();
         let Some(run) = &mut self.traditional else {
             self.menu.show_main();
             self.state = Screen::Menu;
@@ -22,13 +24,11 @@ impl Game {
             self.end_traditional();
             return;
         }
-        let (keys, touch) = (self.taps.beat(self.keys), self.touch);
-        let turn = self.turn_keys.take_beat();
         let inputs = ShipInputs {
             turn,
-            thrust: keys.thrust || touch.thrust,
-            shield: keys.shield || touch.shield,
-            fire: keys.fire || touch.fire,
+            thrust: keys.thrust,
+            shield: keys.shield,
+            fire: keys.fire,
             bomb: false,
         };
         run.beat(inputs, self.tilt_target, &mut self.events);

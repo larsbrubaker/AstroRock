@@ -9,6 +9,7 @@
 //! entirely (`sim_beat` gates on the Demo state).
 
 use crate::game::{Game, Screen};
+use crate::input::{Binding, KeysHeld};
 use crate::turning;
 
 /// Held state of the on-screen touch buttons (and gamepad buttons —
@@ -25,20 +26,57 @@ pub struct TouchHeld {
 }
 
 impl Game {
-    /// Update the virtual-gamepad hold state (widget, per frame). A
+    /// Update the virtual-gamepad hold state (widget, per frame):
+    /// `held` is down now, and `landed` was pressed since the last
+    /// call, even if it is up again. Such a tap is down until the next
+    /// call, so it turns the ship, and the next beat is told of it. A
     /// fresh FIRE or THRUST press also acts as Start/continue — the
     /// touch path through the press-Enter gates (spawn, tally skip,
-    /// game over); both read as "go" under a thumb.
-    pub fn set_touch(&mut self, touch: TouchHeld) {
-        let fresh_fire = touch.fire && !self.touch.fire;
-        let fresh_thrust = touch.thrust && !self.touch.thrust;
-        if (fresh_fire || fresh_thrust) && !matches!(self.state, Screen::Menu) {
+    /// game over); both read as "go" under a thumb. Returns what was
+    /// freshly pressed.
+    pub fn set_touch(&mut self, held: TouchHeld, landed: TouchHeld) -> TouchHeld {
+        let was = self.touch;
+        let each = |f: fn(bool, bool, bool) -> bool| TouchHeld {
+            left: f(held.left, landed.left, was.left),
+            right: f(held.right, landed.right, was.right),
+            shield: f(held.shield, landed.shield, was.shield),
+            fire: f(held.fire, landed.fire, was.fire),
+            thrust: f(held.thrust, landed.thrust, was.thrust),
+            bomb: f(held.bomb, landed.bomb, was.bomb),
+        };
+        let fresh = each(|held, landed, was| landed || (held && !was));
+        let down = each(|held, landed, _| held || landed);
+        for (pressed, action) in [
+            (fresh.fire, Binding::Fire),
+            (fresh.thrust, Binding::Thrust),
+            (fresh.shield, Binding::Shield),
+            (fresh.bomb, Binding::Bomb),
+        ] {
+            if pressed {
+                self.taps.pressed(action);
+            }
+        }
+        if (fresh.fire || fresh.thrust) && !matches!(self.state, Screen::Menu) {
             self.enter_pressed = true;
         }
-        if touch != TouchHeld::default() {
+        if down != TouchHeld::default() {
             self.somebody_is_here();
         }
-        self.touch = touch;
+        self.touch = down;
+        fresh
+    }
+
+    /// What the player holds or has pressed for one beat, by key, touch
+    /// and gamepad.
+    pub(crate) fn beat_keys(&mut self) -> KeysHeld {
+        let (keys, touch) = (self.keys, self.touch);
+        self.taps.beat(KeysHeld {
+            thrust: keys.thrust || touch.thrust,
+            shield: keys.shield || touch.shield,
+            fire: keys.fire || touch.fire,
+            bomb: keys.bomb || touch.bomb,
+            ..keys
+        })
     }
 
     /// Feed the tilt reading (screen-space lean, degrees). Inside the
@@ -118,27 +156,75 @@ mod tests {
     #[test]
     fn fresh_fire_touch_acts_as_start() {
         let mut g = Game::new(None);
-        // On the menu a fire-hold means nothing.
-        g.set_touch(TouchHeld {
+        let fire = TouchHeld {
             fire: true,
             ..Default::default()
-        });
+        };
+        // On the menu a fire-hold means nothing.
+        g.set_touch(fire, TouchHeld::default());
         assert!(!g.enter_pressed);
-        g.set_touch(TouchHeld::default());
+        g.set_touch(TouchHeld::default(), TouchHeld::default());
 
         // In play, the press edge doubles as Enter (spawn gate).
         g.state = Screen::Playing;
-        g.set_touch(TouchHeld {
-            fire: true,
-            ..Default::default()
-        });
+        g.set_touch(fire, TouchHeld::default());
         assert!(g.enter_pressed);
         g.enter_pressed = false;
         // Holding does not re-trigger.
-        g.set_touch(TouchHeld {
+        g.set_touch(fire, TouchHeld::default());
+        assert!(!g.enter_pressed);
+    }
+
+    /// A tap can start and end between two looks at the fingers, and between
+    /// two beats of the game.
+    #[test]
+    fn a_tap_counts_however_short_it_is() {
+        let fire = TouchHeld {
             fire: true,
             ..Default::default()
-        });
-        assert!(!g.enter_pressed);
+        };
+        let nothing = TouchHeld::default();
+        let mut g = Game::new(None);
+        g.state = Screen::Playing;
+
+        // Down for one look with no beat in it.
+        g.set_touch(fire, nothing);
+        g.set_touch(nothing, nothing);
+        assert!(g.beat_keys().fire);
+        assert!(!g.beat_keys().fire, "once");
+
+        // Never seen down at all.
+        g.enter_pressed = false;
+        g.set_touch(nothing, fire);
+        assert!(g.enter_pressed, "it starts a game too");
+        g.set_touch(nothing, nothing);
+        assert!(g.beat_keys().fire);
+        assert!(!g.beat_keys().fire, "once");
+
+        // Let go and pressed again between two looks: a second shot.
+        g.set_touch(fire, fire);
+        assert!(g.beat_keys().fire);
+        g.set_touch(fire, fire);
+        assert!(!g.beat_keys().fire);
+        assert!(g.beat_keys().fire);
+        assert!(g.beat_keys().fire, "held");
+    }
+
+    #[test]
+    fn a_tapped_turn_button_turns_the_ship() {
+        let left = TouchHeld {
+            left: true,
+            ..Default::default()
+        };
+        let mut g = Game::new(None);
+        g.state = Screen::Playing;
+        g.count_turning(1000);
+        g.turn_keys.clear();
+        g.set_touch(TouchHeld::default(), left);
+        g.count_turning(1016);
+        g.set_touch(TouchHeld::default(), TouchHeld::default());
+        g.count_turning(1032);
+        let turned = g.turn_keys.take_beat();
+        assert!((turned + 0.48).abs() < 0.01, "one look's worth: {turned}");
     }
 }

@@ -59,7 +59,8 @@
   fall back on what a US keyboard has on that key: on Dvorak, `;` pressed
   while Shift was firing counted as Z, so a turn could become a thrust.
 - A quick press counts even between two beats of the game, and so does
-  letting go of the trigger and pressing it again in that time.
+  letting go of the trigger and pressing it again in that time. So does a tap
+  on a phone's buttons, however short, with any finger.
 - The game hears the keys as soon as the desktop build's crash prompt is
   answered, by key or by mouse. It took a click on the game first.
 - Quitting a game goes straight to the start screen (or to the name page,
