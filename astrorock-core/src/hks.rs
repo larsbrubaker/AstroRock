@@ -337,6 +337,8 @@ impl Hks {
         }
     }
 
+    /// What they shoot. The window draws them (play_pictures.rs).
+    ///
     /// `HKsDraw` (+ the type-4 LocalRand palette flicker).
     pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
         if self.cur_type == 4 {
@@ -346,11 +348,6 @@ impl Hks {
                     1 => SpriteBlit::RemapSource(self.remap2.clone()),
                     _ => SpriteBlit::RemapSource(self.remap3.clone()),
                 };
-            }
-        }
-        if self.num_hks != 0 {
-            for s in &self.pool {
-                s.draw(world, screen);
             }
         }
         for shots in &self.shots {
@@ -396,6 +393,11 @@ impl Hks {
 
     pub fn pool(&self) -> &[Sprite] {
         &self.pool
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pool_mut(&mut self) -> &mut [Sprite] {
+        &mut self.pool
     }
 
     pub fn active(&self) -> bool {

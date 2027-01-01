@@ -371,6 +371,8 @@ impl Bombers {
         }
     }
 
+    /// What they shoot. The window draws them (play_pictures.rs).
+    ///
     /// `BombersDraw` (+ type-4 LocalRand flicker).
     pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
         if self.cur_type == 4 {
@@ -380,11 +382,6 @@ impl Bombers {
                     1 => SpriteBlit::RemapSource(self.remap2.clone()),
                     _ => SpriteBlit::RemapSource(self.remap3.clone()),
                 };
-            }
-        }
-        if self.num_bombers != 0 {
-            for s in &self.pool {
-                s.draw(world, screen);
             }
         }
         for bombs in &self.bombs {

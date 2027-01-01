@@ -88,7 +88,8 @@ impl Game {
         self.new_level();
         self.local_player_dead = false;
         self.game_over_pause = 0;
-        self.lesson_offered = true;
+        self.how_to_play_offered = true;
+        self.hints = None;
         self.state = Screen::Playing;
     }
 
@@ -133,7 +134,6 @@ impl Game {
 
     /// Mouse input in 640x480 game-surface coordinates.
     pub fn on_mouse_move(&mut self, x: i32, y: i32) {
-        self.lesson_view.cursor = (x, y);
         if self.state == Screen::Menu {
             self.menu.on_mouse_move(x, y);
         }
@@ -144,7 +144,7 @@ impl Game {
             Screen::Menu => self.menu.on_mouse_down(x, y),
             // `MouseHasChanged()` interrupts a demo.
             Screen::Demo => self.end_demo(),
-            Screen::Playing | Screen::Lesson => self.lesson_view.press(x, y),
+            Screen::Playing => self.plates.press(x, y),
             _ => {}
         }
     }
@@ -154,8 +154,8 @@ impl Game {
             if let Some(action) = self.menu.on_mouse_up(x, y, &mut self.events) {
                 self.handle_menu_action(action);
             }
-        } else if let Some(click) = self.lesson_view.release(x, y) {
-            self.lesson_click(click);
+        } else if let Some(click) = self.plates.release(x, y) {
+            self.hint_click(click);
         }
     }
 }
@@ -183,7 +183,7 @@ impl Game {
         } else if self.need_add_player && self.enter_pressed {
             self.respawn();
             self.need_add_player = false;
-            self.lesson_offered = false;
+            self.how_to_play_offered = false;
         }
     }
 

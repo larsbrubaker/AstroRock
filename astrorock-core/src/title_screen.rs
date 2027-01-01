@@ -304,7 +304,6 @@ impl Widget for TitleScreen {
         );
 
         self.game.paint_pictures(ctx, layout.game);
-        self.game.paint_lesson(ctx, layout.game, &self.icons);
 
         // Touch controls draw LAST — the translucent plates sit on
         // top of the playfield they may overlap.
@@ -342,6 +341,12 @@ impl Widget for TitleScreen {
                 } else {
                     EventResult::Ignored
                 }
+            }
+            Event::ModifiersChanged { modifiers } => {
+                if !modifiers.shift {
+                    self.game.release_shift();
+                }
+                EventResult::Ignored
             }
             Event::WindowDeactivated => {
                 self.game.release_keys();

@@ -268,3 +268,65 @@ fn the_ship_does_what_the_fingers_do() {
         assert_eq!(keyboard.screen.game.keys, keyboard.meant(), "{last:?}");
     }
 }
+
+/// A browser on a Mac tells a Shift going down from one coming up by whether
+/// any Shift is down. So with both down, the first let go comes as a press.
+#[test]
+fn both_shift_keys_let_go_stop_firing() {
+    let mut keyboard = Keyboard::new();
+    let shift = |down| Event::ModifiersChanged {
+        modifiers: agg_gui::event::Modifiers {
+            shift: down,
+            ..Default::default()
+        },
+    };
+    keyboard.press("KeyZ");
+    keyboard.screen.on_event(&shift(true));
+    keyboard.press("ShiftLeft");
+    keyboard.press("ShiftRight");
+    keyboard.send("ShiftLeft", true);
+    assert!(keyboard.screen.game.keys.fire);
+    keyboard.screen.on_event(&shift(false));
+    keyboard.release("ShiftRight");
+    assert!(!keyboard.screen.game.keys.fire, "fire is stuck");
+    assert!(keyboard.screen.game.keys.left, "the turn is still held");
+}
+
+/// The system repeats the newest key for as long as it is down. When that
+/// stops and nothing else was pressed, its release was lost.
+#[test]
+fn a_key_that_stops_repeating_is_let_go() {
+    let held_at = |repeats: &[u64], now: u64| {
+        let mut held = crate::input::HeldKeys::default();
+        let mut press = |at| {
+            let binding = Some(crate::input::Binding::Left);
+            held.press(&Key::Char('z'), Some("KeyZ"), binding, at);
+        };
+        press(1000);
+        repeats.iter().for_each(|at| press(*at));
+        held.release_silent(now);
+        held.actions().left
+    };
+    let repeats = [1500, 1533, 1566, 1600];
+    assert!(held_at(&repeats, 1900), "a hitch is no release");
+    assert!(!held_at(&repeats, 2200));
+    // Slowly repeated, it is waited for longer.
+    assert!(held_at(&[3000, 5000, 7000], 10_000));
+    assert!(!held_at(&[3000, 5000, 7000], 16_000));
+    // Nobody can tell where keys don't repeat.
+    assert!(held_at(&[], 60_000) && held_at(&[1500], 60_000));
+}
+
+#[test]
+fn a_key_held_under_a_newer_one_stays_held() {
+    let mut held = crate::input::HeldKeys::default();
+    let left = Some(crate::input::Binding::Left);
+    for at in [0, 500, 530, 560] {
+        held.press(&Key::Char('z'), Some("KeyZ"), left, at);
+    }
+    let fire = Some(crate::input::Binding::Fire);
+    held.press(&Key::Char('m'), Some("KeyM"), fire, 590);
+    held.release(&Key::Char('m'), Some("KeyM"), fire);
+    held.release_silent(60_000);
+    assert!(held.actions().left);
+}

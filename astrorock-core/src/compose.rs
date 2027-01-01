@@ -4,10 +4,11 @@
 //! update half): each frame erases the play field, draws the world
 //! through the wrapping camera, then adds the per-state layer — stat
 //! bar and radar, the intermission iris box, or the sliding bonus tally.
-//! The ship, the explosions and the press-enter/game-over plates go over
+//! The ship, the enemies that turn, the explosions and the press-enter/game-over plates go over
 //! it in the window (play_pictures.rs).
 
-use crate::game::{Game, Screen};
+use crate::game::{Game, Screen, SCREEN_W};
+use crate::play_pictures::SCORE_BOTTOM;
 use crate::radar;
 use crate::traditional::Traditional;
 
@@ -38,6 +39,7 @@ impl Game {
 
     /// Compose one frame into the indexed back buffer (`DrawFrame`).
     pub fn compose(&mut self) {
+        self.show_plates();
         // The start screen replaces the whole 640x480 (own palette).
         if self.state == Screen::Menu {
             self.menu.draw(&mut self.screen, &self.fades);
@@ -88,7 +90,6 @@ impl Game {
                 .draw(&self.world, &mut self.screen, &mut self.local_rand);
             self.spikeballs
                 .draw(&self.world, &mut self.screen, &mut self.local_rand);
-            self.fastdeaths.draw(&self.world, &mut self.screen);
             self.spawnfx.draw(
                 &self.world,
                 &mut self.screen,
@@ -96,6 +97,15 @@ impl Game {
                 &mut self.local_rand,
                 &self.fades,
             );
+        }
+
+        // The score is printed over the play field, and the enemies go
+        // between the two.
+        self.under_score.clear();
+        if !self.enemies().is_empty() {
+            let band = (SCORE_BOTTOM * SCREEN_W) as usize;
+            self.under_score
+                .extend_from_slice(&self.screen.bits[..band]);
         }
 
         match self.state {
@@ -107,7 +117,7 @@ impl Game {
                     .draw(&mut self.screen, &self.ship, self.level as u32);
                 self.draw_radar();
             }
-            Screen::Playing | Screen::Lesson => {
+            Screen::Playing => {
                 self.ship.draw(&self.world, &mut self.screen);
                 // `DrawStats` runs last in DrawPlayField; the radar
                 // draws after it, onto the bar (`RadarDraw(255,395)`).

@@ -75,8 +75,6 @@ pub(crate) enum Screen {
     Demo,
     /// The 1979 rules (traditional/): its own simulation.
     Traditional,
-    /// How to play (lesson/), practiced on an empty field.
-    Lesson,
 }
 
 pub struct Game {
@@ -91,6 +89,9 @@ pub struct Game {
     /// The play field with nothing but the space behind everything in it,
     /// while an explosion shows (play_pictures.rs).
     pub(crate) space: Vec<u8>,
+    /// The top of the play field without the score, while there are enemies
+    /// that could be under it.
+    pub(crate) under_score: Vec<u8>,
     pub(crate) rocks: Rocks,
     pub(crate) gloops: Gloops,
     pub(crate) hks: Hks,
@@ -156,10 +157,11 @@ pub struct Game {
     pub(crate) settings_store: Option<Box<dyn SettingsStore>>,
     /// The Traditional run in play or paused.
     pub(crate) traditional: Option<crate::traditional::Traditional>,
-    /// The lesson in progress (lesson/), and whether to offer one.
-    pub(crate) lesson: Option<crate::lesson::Lesson>,
-    pub(crate) lesson_offered: bool,
-    pub(crate) lesson_view: crate::lesson::LessonView,
+    /// How to play (hints/): what there is still to say, whether it is
+    /// offered, and how it shows.
+    pub(crate) hints: Option<crate::hints::Hints>,
+    pub(crate) how_to_play_offered: bool,
+    pub(crate) plates: crate::hints::Plates,
     /// Tells the platform when a run ends (run_report.rs).
     pub(crate) run_reports: crate::run_report::RunReports,
     /// Mobile virtual-gamepad buttons currently held (OR'd into the
@@ -253,6 +255,7 @@ impl Game {
             ship: PlayerShip::new(),
             pictures: PlayPictures::new(),
             space: Vec::new(),
+            under_score: Vec::new(),
             radar: Radar::new(),
             statbar,
             stats: LevelStats::new(),
@@ -279,9 +282,9 @@ impl Game {
             crt_seed: 1,
             settings_store: None,
             traditional: None,
-            lesson: None,
-            lesson_offered: false,
-            lesson_view: crate::lesson::LessonView::default(),
+            hints: None,
+            how_to_play_offered: false,
+            plates: crate::hints::Plates::default(),
             run_reports: crate::run_report::RunReports::default(),
             touch: TouchHeld::default(),
             tilt_target: None,
@@ -396,6 +399,8 @@ impl Game {
     pub fn advance(&mut self, now_ms: u64) {
         let clip = Self::clip();
         self.count_turning(now_ms);
+        self.held.release_silent(now_ms);
+        self.keys_from_player();
         let beats = self.heartbeat.read_and_clear(now_ms);
         self.ahead = self.heartbeat.into_beat(now_ms);
         for _ in 0..beats {
@@ -437,15 +442,17 @@ impl Game {
                         self.demo_finished();
                     }
                 }
+                // The keys being chosen are not flying the ship yet.
+                Screen::Playing if self.asking_for_a_key() => self.turn_keys.clear(),
                 Screen::Playing => {
                     // The C++ switch arm: transitions first, then
                     // `AdvanceFrames` — even on the beat the state
                     // flips to intermission.
                     self.playing_transitions();
                     self.player_beat(clip);
+                    self.hint_beat();
                 }
                 Screen::Traditional => self.traditional_beat(),
-                Screen::Lesson => self.lesson_beat(clip),
                 Screen::Intermission => self.intermission_beat(clip),
                 Screen::GameOver => {
                     // Exit check, `GameOverPause++`, `AdvanceFrames` —

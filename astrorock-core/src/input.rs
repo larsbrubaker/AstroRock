@@ -75,11 +75,66 @@ impl Held {
 #[derive(Default)]
 pub struct HeldKeys {
     down: Vec<Held>,
+    /// The newest of them, while the system repeats it.
+    repeating: Option<Repeating>,
 }
 
+/// The system repeats the newest key for as long as it is down.
+struct Repeating {
+    key: Key,
+    code: Option<String>,
+    last_ms: u64,
+    /// The longest time between two repeats, once there were two.
+    gap_ms: Option<u64>,
+}
+
+/// A repeat this late may still be a hitch.
+const LATE_MS: u64 = 500;
+/// As is one that takes this many times as long as those before it.
+const LATE_GAPS: u64 = 4;
+
 impl HeldKeys {
-    pub fn press(&mut self, key: &Key, code: Option<&str>, binding: Option<Binding>) {
-        if !self.is_down(key, code) {
+    /// Let go of a key that stopped repeating with nothing else pressed: its
+    /// release was lost. Should it be down after all, its next repeat presses
+    /// it again.
+    pub fn release_silent(&mut self, now_ms: u64) {
+        let silent = self.repeating.take_if(|r| {
+            let late = |gap: u64| LATE_MS.max(gap * LATE_GAPS);
+            r.gap_ms
+                .is_some_and(|gap| now_ms.saturating_sub(r.last_ms) > late(gap))
+        });
+        if let Some(Repeating { key, code, .. }) = silent {
+            self.down.retain(|held| !held.is(&key, code.as_deref()));
+        }
+    }
+
+    /// No Shift is down, whatever became of their releases. With both down a
+    /// browser on a Mac reports the first one let go as pressed again.
+    pub fn release_shift(&mut self) {
+        let shift = |key: &Key| matches!(key, Key::Other(name) if name == "Shift");
+        self.down.retain(|held| !shift(&held.key));
+    }
+
+    pub fn press(&mut self, key: &Key, code: Option<&str>, binding: Option<Binding>, now_ms: u64) {
+        if self.is_down(key, code) {
+            self.repeating = Some(match self.repeating.take() {
+                Some(r) if r.code.as_deref() == code && key_matches(&r.key, key) => {
+                    let gap = now_ms.saturating_sub(r.last_ms);
+                    Repeating {
+                        last_ms: now_ms,
+                        gap_ms: Some(r.gap_ms.unwrap_or(0).max(gap)),
+                        ..r
+                    }
+                }
+                _ => Repeating {
+                    key: key.clone(),
+                    code: code.map(str::to_string),
+                    last_ms: now_ms,
+                    gap_ms: None,
+                },
+            });
+        } else {
+            self.repeating = None;
             self.down.push(Held {
                 code: code.map(str::to_string),
                 key: key.clone(),
@@ -89,6 +144,7 @@ impl HeldKeys {
     }
 
     pub fn release(&mut self, key: &Key, code: Option<&str>, binding: Option<Binding>) {
+        self.repeating = None;
         // macOS never reports a key let go while Command is down.
         let command = matches!(key, Key::Other(name) if name == "Meta" || name == "Super");
         // Shift or Option can change a key's character while it is down:
@@ -117,7 +173,28 @@ impl HeldKeys {
         self.down.iter().any(|held| held.is(key, code))
     }
 
+    /// Whether the key that is known as `key` is down.
+    pub(crate) fn is_down_as(&self, key: &Key) -> bool {
+        let label = key_label(key);
+        self.down.iter().any(|held| key_label(&held.key) == label)
+    }
+
+    /// The key the player holds for `action`.
+    pub(crate) fn key_for(&self, action: Binding) -> Option<Key> {
+        let mut down = self.down.iter().rev();
+        let held = down.find(|held| held.binding == Some(action));
+        held.map(|held| held.key.clone())
+    }
+
+    /// The keys that are down do nothing until they are pressed again.
+    pub(crate) fn forget_actions(&mut self) {
+        for held in &mut self.down {
+            held.binding = None;
+        }
+    }
+
     pub fn release_all(&mut self) {
+        self.repeating = None;
         self.down.clear();
     }
 
@@ -175,6 +252,32 @@ fn plain_key(code: &str) -> Option<Key> {
     Some(Key::Char(typed))
 }
 
+/// What is printed on `key`.
+pub(crate) fn key_label(key: &Key) -> String {
+    match key {
+        // With Shift down.
+        Key::Char('?') => "/".to_string(),
+        Key::Char(' ') => "SPACE".to_string(),
+        Key::Char(c) => c.to_uppercase().to_string(),
+        Key::ArrowLeft => "LEFT".into(),
+        Key::ArrowRight => "RIGHT".into(),
+        Key::ArrowUp => "UP".into(),
+        Key::ArrowDown => "DOWN".into(),
+        Key::Tab => "TAB".into(),
+        Key::Backspace => "BKSP".into(),
+        Key::Delete => "DEL".into(),
+        Key::Insert => "INS".into(),
+        Key::Home => "HOME".into(),
+        Key::End => "END".into(),
+        Key::PageUp => "PGUP".into(),
+        Key::PageDown => "PGDN".into(),
+        Key::Enter => "ENTER".into(),
+        Key::Escape => "ESC".into(),
+        Key::F(n) => format!("F{n}"),
+        Key::Other(s) => s.to_uppercase(),
+    }
+}
+
 /// Case-insensitive key equality (Char keys arrive shifted).
 fn key_matches(a: &Key, b: &Key) -> bool {
     match (a, b) {
@@ -210,19 +313,6 @@ impl Default for Bindings {
 }
 
 impl Bindings {
-    /// The set the lesson suggests (modern): the fingers rest on the keys,
-    /// A and D to turn, J, K and L to fly and fight, a thumb on the shield.
-    pub fn home_row() -> Self {
-        Self {
-            left: Key::Char('a'),
-            right: Key::Char('d'),
-            thrust: Key::Char('j'),
-            fire: Key::Char('k'),
-            shield: Key::Char(' '),
-            bomb: Key::Char('l'),
-        }
-    }
-
     pub fn key_for(&self, action: Binding) -> &Key {
         match action {
             Binding::Left => &self.left,
@@ -300,28 +390,7 @@ impl Bindings {
 
     /// The config screen's `PrintKeyUsed` label for an action's key.
     pub fn key_name(&self, action: Binding) -> String {
-        let key = self.key_for(action);
-        let name = match key {
-            Key::Char(' ') => "SPACE".to_string(),
-            Key::Char(c) => c.to_uppercase().to_string(),
-            Key::ArrowLeft => "LEFT".into(),
-            Key::ArrowRight => "RIGHT".into(),
-            Key::ArrowUp => "UP".into(),
-            Key::ArrowDown => "DOWN".into(),
-            Key::Tab => "TAB".into(),
-            Key::Backspace => "BKSP".into(),
-            Key::Delete => "DEL".into(),
-            Key::Insert => "INS".into(),
-            Key::Home => "HOME".into(),
-            Key::End => "END".into(),
-            Key::PageUp => "PGUP".into(),
-            Key::PageDown => "PGDN".into(),
-            Key::Enter => "ENTER".into(),
-            Key::Escape => "ESC".into(),
-            Key::F(n) => format!("F{n}"),
-            Key::Other(s) => s.to_uppercase(),
-        };
-        format!("'{name}'")
+        format!("'{}'", key_label(self.key_for(action)))
     }
 
     /// A key is usable as a primary if the platform can deliver it

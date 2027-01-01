@@ -51,6 +51,14 @@ pub(crate) fn shown(ship: &Sprite, ahead: f32) -> f32 {
     wrap(ship.cur_frame - ship.frame_advance * (1.0 - ahead))
 }
 
+/// The heading to draw an enemy at, as [`shown`] does for a ship. It flies,
+/// shoots and is hit as the picture `cur_frame` is in, which stands for the
+/// whole step to the next. So it is drawn from half a step before that
+/// picture to half a step after it: never further off than that.
+pub(crate) fn shown_in_steps(enemy: &Sprite, ahead: f32) -> f32 {
+    wrap(shown(enemy, ahead) - 0.5)
+}
+
 /// How long the turn keys were down, dealt out to the beats.
 #[derive(Default)]
 pub(crate) struct TurnKeys {
@@ -115,6 +123,19 @@ mod tests {
         }
         assert_eq!(degrees(-0.5), 354);
         assert_eq!(wrap(-1e-9), 0.0);
+    }
+
+    #[test]
+    fn an_enemy_is_drawn_within_half_a_step_of_the_picture_it_is_hit_as() {
+        let mut enemy = Sprite::new();
+        for n in 0..3200 {
+            enemy.cur_frame = n as f32 / 100.0;
+            let (_, turn) = nearest(shown_in_steps(&enemy, 1.0));
+            assert!(turn.abs() <= 5.63);
+            let off = shown_in_steps(&enemy, 1.0) - enemy.cur_frame.floor();
+            let off = (off + 16.0).rem_euclid(FRAMES) - 16.0;
+            assert!(off.abs() <= 0.5, "{n}: {off}");
+        }
     }
 
     #[test]

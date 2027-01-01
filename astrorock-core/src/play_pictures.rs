@@ -1,8 +1,8 @@
-//! # The ship and the explosions over the play field (modern)
+//! # The ships and the explosions over the play field (modern)
 //!
 //! `compose` draws the 1997 screen without them, and the window puts them on
 //! top as pictures (smooth.rs): the ship and all that turns with it at its
-//! exact heading (turning.rs), and the explosions as light added to the space
+//! exact heading (turning.rs), the enemies that turn as it does, and the explosions as light added to the space
 //! behind everything. What is in play is drawn again over them, letting some
 //! of the light through ([`IN_FRONT`]), so that a rock can be seen coming
 //! through a blast. The ship is over it all. They stay on whole pixels, as the world around them
@@ -18,7 +18,7 @@ use crate::frame::Frame;
 use crate::game::{Game, Screen, SCREEN_H, SCREEN_W};
 use crate::sequence::{self, FrameSequence};
 use crate::smooth::{Look, Looks, Pictures, Placed};
-use crate::sprite::Sprite;
+use crate::sprite::{Sprite, SpriteBlit};
 use crate::turning;
 
 /// Pictures in the thrust flame's flicker.
@@ -27,6 +27,9 @@ pub(crate) const NUM_THRUSTS: usize = 5;
 /// How much of an explosion's light the rocks and the rest keep off. What is
 /// left shows a hit on one that survives it.
 const IN_FRONT: f32 = 0.65;
+
+/// The score is above this line of the screen.
+pub(crate) const SCORE_BOTTOM: i32 = 48;
 
 pub(crate) struct PlayPictures {
     /// Kept here and not borrowed from the ship, which every game replaces:
@@ -37,6 +40,11 @@ pub(crate) struct PlayPictures {
     /// `ShipBlit[0]` (players.cpp): the local player's hull is recolored by
     /// `rPlrRedPal`, like the stat bar's extra-ship icons.
     red: [u8; 256],
+    hk: Rc<FrameSequence>,
+    bomber: Rc<FrameSequence>,
+    fastdeath: Rc<FrameSequence>,
+    /// What the harder kinds of enemy wear.
+    recolors: [[u8; 256]; 4],
     made: Pictures,
 }
 
@@ -53,6 +61,16 @@ impl PlayPictures {
                 sequence::thrust4(),
             ],
             red: assets::remap_table(assets::PLRRED_PAL),
+            hk: sequence::hk(),
+            bomber: sequence::bomber(),
+            fastdeath: sequence::fastdeth(),
+            recolors: [
+                assets::HK2_PAL,
+                assets::HK3_PAL,
+                assets::BOMBER2_PAL,
+                assets::BOMBER3_PAL,
+            ]
+            .map(assets::remap_table),
             made: Pictures::default(),
         }
     }
@@ -71,6 +89,7 @@ impl Game {
             let looks = Looks {
                 red: &self.pictures.red,
                 overlay: &self.transred,
+                recolors: &self.pictures.recolors,
             };
             // The play field, or what the level's closing iris leaves of it.
             let field = self.world.on_screen_rect;
@@ -78,35 +97,55 @@ impl Game {
             let paint = |ctx: &mut dyn DrawCtx, placed: &[Placed]| {
                 made.paint(ctx, game, &field, placed, &looks, &self.palette);
             };
-            let light = self.light();
+            let (enemies, light) = (self.enemies(), self.light());
+            paint(ctx, &enemies);
             if !light.is_empty() {
                 paint(ctx, &light);
-                self.paint_in_front(ctx, game);
+                self.paint_over(ctx, game, &self.space, IN_FRONT);
+                ctx.set_global_alpha((self.brightness() * IN_FRONT) as f64);
+                paint(ctx, &enemies);
+                ctx.set_global_alpha(self.brightness() as f64);
+            }
+            if enemies.iter().any(|p| p.top < SCORE_BOTTOM as f64) {
+                self.paint_over(ctx, game, &self.under_score, 1.0);
             }
             paint(ctx, &self.placed());
+            for (made, plate) in self.plates.placed() {
+                made.paint(ctx, game, &field, &[plate], &looks, &self.palette);
+            }
         }
         ctx.restore();
     }
 
-    /// The composed play field without the space behind it, over the light.
-    fn paint_in_front(&self, ctx: &mut dyn DrawCtx, game: (f64, f64, f64, f64)) {
-        let (dx, dy, dw, dh) = game;
-        if self.space.len() != self.screen().bits.len() {
+    /// What the composed play field has more than `before`, which is the
+    /// same lines of it from the top at an earlier stage, once again over
+    /// the pictures.
+    fn paint_over(
+        &self,
+        ctx: &mut dyn DrawCtx,
+        game: (f64, f64, f64, f64),
+        before: &[u8],
+        alpha: f32,
+    ) {
+        if before.is_empty() {
             return; // nothing has been composed yet
         }
+        let lines = before.len() as i32 / SCREEN_W;
+        let (dx, dy, dw, dh) = game;
+        let high = dh * lines as f64 / SCREEN_H as f64;
         // In the colors the composed screen has under it, which in a fade
         // are darker already.
         let palette = self.current_palette().dimmed(self.brightness());
         let field = self.world.on_screen_rect;
-        let mut pixels = vec![0; self.space.len() * 4];
-        let seen = self.screen().bits.iter().zip(&self.space);
-        for (i, (&index, &space)) in seen.enumerate() {
+        let mut pixels = vec![0; before.len() * 4];
+        let seen = self.screen().bits.iter().zip(before);
+        for (i, (&index, &before)) in seen.enumerate() {
             let (x, y) = (i as i32 % SCREEN_W, i as i32 / SCREEN_W);
             let inside =
                 (field.left..field.right).contains(&x) && (field.top..field.bottom).contains(&y);
-            if inside && index != space {
+            if inside && index != before {
                 let (r, g, b) = palette.color(index);
-                pixels[i * 4..][..4].copy_from_slice(&[r, g, b, (IN_FRONT * 255.0) as u8]);
+                pixels[i * 4..][..4].copy_from_slice(&[r, g, b, (alpha * 255.0) as u8]);
             }
         }
         ctx.save();
@@ -114,11 +153,11 @@ impl Game {
         ctx.draw_image_rgba_arc(
             &Arc::new(pixels),
             SCREEN_W as u32,
-            SCREEN_H as u32,
+            lines as u32,
             dx,
-            dy,
+            dy + dh - high,
             dw,
-            dh,
+            high,
         );
         ctx.restore();
     }
@@ -126,7 +165,7 @@ impl Game {
     /// Whether the play field shows the ship, and whether it shows at all.
     fn flying(&self) -> (bool, bool) {
         let iris = self.state == Screen::Intermission && self.inter.close_level > 0;
-        let flying = iris || matches!(self.state, Screen::Playing | Screen::Demo | Screen::Lesson);
+        let flying = iris || matches!(self.state, Screen::Playing | Screen::Demo);
         (flying, flying || self.state == Screen::GameOver)
     }
 
@@ -134,6 +173,34 @@ impl Game {
         let (x, y) = (sprite.x_pos as i32, sprite.y_pos as i32);
         let (x, y) = self.world.map_to_screen(x, y);
         Placed::at(art, look, 1.0, x as f64, y as f64)
+    }
+
+    /// The full game's enemies that turn as the ship does.
+    pub(crate) fn enemies(&self) -> Vec<Placed<'_>> {
+        let mut out = Vec::new();
+        if !self.flying().1 {
+            return out;
+        }
+        let d = &self.pictures;
+        for (pool, art) in [
+            (self.hks.pool(), &d.hk),
+            (self.bombers.pool(), &d.bomber),
+            (self.fastdeaths.pool(), &d.fastdeath),
+        ] {
+            for enemy in pool.iter().filter(|s| s.visible) {
+                let heading = turning::shown_in_steps(enemy, self.ahead);
+                let (frame, turn) = turning::nearest(heading);
+                let worn = |table: &[u8; 256]| d.recolors.iter().position(|r| r == table);
+                let look = match &enemy.blit {
+                    SpriteBlit::RemapSource(table) => {
+                        worn(table).map_or(Look::Plain, |n| Look::Recolored(n as u8))
+                    }
+                    _ => Look::Plain,
+                };
+                out.push(self.place(enemy, &art.frames[frame], look).turned(turn));
+            }
+        }
+        out
     }
 
     /// The full game's explosions.
@@ -321,6 +388,94 @@ mod tests {
             }
         }
         assert!(lit > 20, "only {lit} pixels lit");
+    }
+
+    /// [`alone`], with a hunter-killer of a harder kind at (x, y) from it.
+    fn hunted(x: f32, y: f32) -> Game {
+        let mut g = alone();
+        g.ship.sprite.visible = false;
+        g.stars.clear();
+        g.speaker.sprite.visible = false;
+        let remap = Rc::new(assets::remap_table(assets::HK2_PAL));
+        let hk = &mut g.hks.pool_mut()[0];
+        hk.visible = true;
+        hk.blit = SpriteBlit::RemapSource(remap);
+        (hk.cur_frame, hk.frame_advance) = (4.0, 0.0);
+        hk.x_pos = g.ship.sprite.x_pos + x;
+        hk.y_pos = g.ship.sprite.y_pos + y;
+        g.compose();
+        g
+    }
+
+    const BLACK: agg_gui::Color = agg_gui::Color {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
+
+    #[test]
+    fn an_enemy_turns_between_its_pictures_in_its_own_colors() {
+        let mut g = hunted(0.0, 0.0);
+        let mut seen = Vec::new();
+        for heading in [4.0, 4.25, 4.5, 4.75] {
+            g.hks.pool_mut()[0].cur_frame = heading;
+            assert_eq!(g.enemies()[0].look, Look::Recolored(0));
+            let at = painted(&g, BLACK);
+            let all: Vec<_> = (150..240)
+                .flat_map(|y| (270..370).map(move |x| (x, y)))
+                .map(|(x, y)| at(x, y))
+                .collect();
+            assert!(all.iter().filter(|c| **c != [0, 0, 0]).count() > 200);
+            assert!(!seen.contains(&all), "stands still at {heading}");
+            seen.push(all);
+        }
+    }
+
+    #[test]
+    fn the_score_stays_over_an_enemy() {
+        let plain = hunted(900.0, 400.0);
+        // Over the score's first digits, at the top left.
+        let over = hunted(-270.0, -165.0);
+        let screen = |g: &Game| {
+            let mut fb = Framebuffer::new(SCREEN_W as u32, SCREEN_H as u32);
+            let mut ctx = GfxCtx::new(&mut fb);
+            ctx.clear(BLACK);
+            let mut rgba = Vec::new();
+            g.palette.frame_to_rgba(g.screen(), &mut rgba);
+            let (w, h) = (SCREEN_W as f64, SCREEN_H as f64);
+            ctx.draw_image_rgba_arc(
+                &Arc::new(rgba),
+                SCREEN_W as u32,
+                SCREEN_H as u32,
+                0.0,
+                0.0,
+                w,
+                h,
+            );
+            g.paint_pictures(&mut ctx, (0.0, 0.0, w, h));
+            drop(ctx);
+            fb.pixels().to_vec()
+        };
+        let (without, with) = (screen(&plain), screen(&over));
+        assert!(without != with, "the enemy is there");
+        let mut digits = 0;
+        for y in 0..SCORE_BOTTOM {
+            for x in 0..SCREEN_W {
+                if plain.screen().get(x, y) != 0 {
+                    let i = (((SCREEN_H - 1 - y) * SCREEN_W + x) * 4) as usize;
+                    assert_eq!(without[i..i + 3], with[i..i + 3], "at {x}, {y}");
+                    digits += 1;
+                }
+            }
+        }
+        assert!(digits > 200);
+        // All of the score is above the line.
+        let field = plain.on_screen();
+        let below = (SCORE_BOTTOM..field.bottom).flat_map(|y| (0..SCREEN_W).map(move |x| (x, y)));
+        assert!(below
+            .into_iter()
+            .all(|(x, y)| plain.screen().get(x, y) == 0));
     }
 
     #[test]

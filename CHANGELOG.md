@@ -17,12 +17,15 @@
   way, with its flame and shield. A turn key turns the ship as fast as
   before, for just as long as it is down; the stick points it exactly.
   Shots and thrust go where it points. Demos still turn by whole pictures.
-- How to play: a lesson offered under PRESS ENTER at the start of a game.
-  It sets up the keys, with a suggested set that keeps the shield and the
-  blades in reach, and then has you turn, thrust, fire, shield and throw a
-  blade on an empty field. On a phone it teaches the buttons there.
+- How to play: a button under PRESS ENTER that starts the game and gives
+  hints while you play, one at a time, in the look of the game. Each shows
+  the keys that do it, lit while they are down, and goes once you have done
+  it. The shield and the blades are mentioned when you have one to use, and
+  every hint can change its own key on the spot, with the game waiting.
 - The quit question is dark red like the other plates, not bright green,
   it says REALLY, and Y and N answer it.
+- The hunter-killers, bombers and kamikazes turn smoothly too. What they do
+  and where they are hit is as before.
 - Explosions are light, in both games. They add up where they meet, and
   they are behind the rocks, the enemies and the shots, so nothing you have
   to dodge is hidden by one.
@@ -33,6 +36,8 @@
   lets go of every key when the window loses the keyboard, and when a demo
   gives way to a game. When both turn keys are down, the newer one turns
   the ship; they used to cancel out.
+  Letting go of two Shift keys no longer leaves the gun jammed on a Mac, and
+  a key whose release never arrives is let go when it stops repeating.
 - The game hears the keys as soon as the desktop build's crash prompt is
   answered, by key or by mouse. It took a click on the game first.
 - Quitting a game goes straight to the start screen (or to the name page,

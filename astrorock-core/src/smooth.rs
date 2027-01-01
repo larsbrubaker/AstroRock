@@ -28,6 +28,8 @@ pub(crate) enum Look {
     Glow,
     /// The player's ship.
     Red,
+    /// An enemy of a harder kind: which of [`Looks::recolors`] it wears.
+    Recolored(u8),
     /// The GAME OVER plate: its index 1 tints what is behind it.
     Overlay,
 }
@@ -106,6 +108,7 @@ pub(crate) fn place_wrapped<'a>(out: &mut Vec<Placed<'a>>, picture: Placed<'a>) 
 pub(crate) struct Looks<'a> {
     pub red: &'a [u8; 256],
     pub overlay: &'a [u8; 256],
+    pub recolors: &'a [[u8; 256]],
 }
 
 /// How much of the overlay's red covers what is behind it.
@@ -195,6 +198,9 @@ fn rgba(art: &Frame, look: Look, looks: &Looks, palette: &Palette) -> Vec<u8> {
             let (color, alpha) = match (index, look) {
                 (0, _) => ((0, 0, 0), 0.0),
                 (i, Look::Plain | Look::Glow) => (palette.color(i), 1.0),
+                (i, Look::Recolored(n)) => {
+                    (palette.color(looks.recolors[n as usize][i as usize]), 1.0)
+                }
                 (i, Look::Red) => (palette.color(looks.red[i as usize]), 1.0),
                 // On black it has to come out as the 1997 table has it.
                 (1, Look::Overlay) => {

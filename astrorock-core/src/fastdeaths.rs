@@ -15,7 +15,6 @@
 use crate::events::Events;
 use crate::explosion::Explosions;
 use crate::fixed_trig;
-use crate::frame::Frame;
 use crate::rand::Rand;
 use crate::rect::Rect;
 use crate::rocks::MAX_LEVELS;
@@ -220,12 +219,6 @@ impl FastDeaths {
                 net_rand,
                 events,
             );
-        }
-    }
-
-    pub fn draw(&self, world: &VirtualFrame, screen: &mut Frame) {
-        for s in &self.pool {
-            s.draw(world, screen);
         }
     }
 

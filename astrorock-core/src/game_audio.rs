@@ -29,7 +29,7 @@ impl Game {
             }
             // The Config Sound sliders scale the built-in headroom.
             sink.set_volumes(self.menu.master_volume, self.menu.music_volume);
-            let playing = matches!(self.state, Screen::Playing | Screen::Demo | Screen::Lesson);
+            let playing = matches!(self.state, Screen::Playing | Screen::Demo);
             let alive = playing && self.ship.sprite.visible;
             let thrusting = match (&self.traditional, self.state) {
                 (Some(run), Screen::Traditional) => run.thrusting,

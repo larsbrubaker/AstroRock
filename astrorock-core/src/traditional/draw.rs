@@ -148,6 +148,7 @@ impl Traditional {
         let looks = Looks {
             red: &d.red,
             overlay: &d.overlay,
+            recolors: &[],
         };
         d.pictures.paint(
             ctx,

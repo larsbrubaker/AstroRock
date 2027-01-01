@@ -17,6 +17,12 @@ impl Game {
         self.keys_from_player();
     }
 
+    /// No Shift is down any more.
+    pub(crate) fn release_shift(&mut self) {
+        self.held.release_shift();
+        self.keys_from_player();
+    }
+
     /// Count how long the turn keys have been down, before they change.
     pub(crate) fn count_turning(&mut self, now_ms: u64) {
         let left = self.keys.left || self.touch.left;
@@ -39,7 +45,7 @@ impl Game {
         self.count_turning(self.now_ms());
         let repeat = down && self.held.is_down(key, code);
         if down {
-            self.held.press(key, code, binding);
+            self.held.press(key, code, binding, self.now_ms());
         } else {
             self.held.release(key, code, binding);
         }
@@ -51,8 +57,7 @@ impl Game {
             }
             return true;
         }
-        // Holding a key down must not run through the lesson's questions.
-        if self.state == Screen::Lesson && down && (repeat || self.lesson_key(key)) {
+        if down && self.hint_key(key, repeat) {
             return true;
         }
         // Menu-page key eaters run before the bindings see anything:
@@ -104,7 +109,7 @@ impl Game {
                         Screen::Intermission | Screen::GameOver => {
                             self.enter_pressed = true;
                         }
-                        Screen::Demo | Screen::Lesson => unreachable!("handled above"),
+                        Screen::Demo => unreachable!("handled above"),
                     }
                 }
             }
