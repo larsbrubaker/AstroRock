@@ -22,7 +22,8 @@ as the regression suite.
 ## Building
 
 Requires the [agg-gui](https://github.com/larsbrubaker/agg-gui) repo
-checked out as a sibling directory (`../agg-gui`).
+checked out as a sibling directory (`../agg-gui`), and
+[GFG-Engine](https://github.com/larsbrubaker/GFG-Engine) as another (`../GFG-Engine`).
 
 ```powershell
 cargo run -p astrorock-native      # desktop

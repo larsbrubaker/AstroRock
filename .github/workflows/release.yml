@@ -26,7 +26,7 @@ jobs:
       id: astrorock
       package: astrorock-native
       bin: astrorock-native
-      siblings: agg-gui agg-rust tess2-rust
+      siblings: agg-gui agg-rust tess2-rust GFG-Engine
       ico: assets/icon/astrorock.ico
       png: assets/icon/astrorock-1024.png
       uninstall-guid: "{FD606CFC-927C-4200-A4FA-AE1C8C7B5AD9}"

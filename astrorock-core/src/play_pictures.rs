@@ -8,6 +8,7 @@
 //! through a blast. The ship is over it all. They stay on whole pixels, as the world around them
 //! does. The plates that cover the play field come after them.
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,8 +17,11 @@ use agg_gui::draw_ctx::DrawCtx;
 use crate::assets;
 use crate::frame::Frame;
 use crate::game::{Game, Screen, SCREEN_H, SCREEN_W};
+use crate::hd_ship::HdShip;
+use crate::rect::Rect;
 use crate::sequence::{self, FrameSequence};
-use crate::smooth::{Look, Looks, Pictures, Placed};
+use crate::settings::Graphics;
+use crate::smooth::{clip_to, Look, Looks, Pictures, Placed};
 use crate::sprite::{Sprite, SpriteBlit};
 use crate::turning;
 
@@ -46,6 +50,8 @@ pub(crate) struct PlayPictures {
     /// What the harder kinds of enemy wear.
     recolors: [[u8; 256]; 4],
     made: Pictures,
+    /// Read the first time it is shown: not everyone turns HD on.
+    hd_ship: OnceCell<HdShip>,
 }
 
 impl PlayPictures {
@@ -72,6 +78,7 @@ impl PlayPictures {
             ]
             .map(assets::remap_table),
             made: Pictures::default(),
+            hd_ship: OnceCell::new(),
         }
     }
 }
@@ -109,12 +116,46 @@ impl Game {
             if enemies.iter().any(|p| p.top < SCORE_BOTTOM as f64) {
                 self.paint_over(ctx, game, &self.under_score, 1.0);
             }
-            paint(ctx, &self.placed());
+            let placed = self.placed();
+            // The hull is the one picture that HD has a model for. The
+            // shield stays under it and the flame over it.
+            match placed.iter().position(|p| p.look == Look::Red) {
+                Some(hull) if self.menu.graphics == Graphics::Hd => {
+                    paint(ctx, &placed[..hull]);
+                    if !self.paint_hd_ship(ctx, game, &field) {
+                        paint(ctx, &placed[hull..=hull]);
+                    }
+                    paint(ctx, &placed[hull + 1..]);
+                }
+                _ => paint(ctx, &placed),
+            }
             for (made, plate) in self.plates.placed() {
                 made.paint(ctx, game, &field, &[plate], &looks, &self.palette);
             }
         }
         ctx.restore();
+    }
+
+    /// The ship as a model where its picture would be, inside `field` of the
+    /// 640x480 screen. False, with nothing drawn, in a window that the GPU
+    /// does not draw.
+    fn paint_hd_ship(
+        &self,
+        ctx: &mut dyn DrawCtx,
+        game: (f64, f64, f64, f64),
+        field: &Rect,
+    ) -> bool {
+        let ship = &self.ship.sprite;
+        let (x, y) = self
+            .world
+            .map_to_screen(ship.x_pos as i32, ship.y_pos as i32);
+        let heading = turning::shown(ship, self.ahead);
+        let model = self.pictures.hd_ship.get_or_init(HdShip::new);
+        ctx.save();
+        clip_to(ctx, game, field);
+        let drawn = model.paint(ctx, game, (x as f64, y as f64), heading, self.brightness());
+        ctx.restore();
+        drawn
     }
 
     /// What the composed play field has more than `before`, which is the
@@ -251,7 +292,6 @@ impl Game {
 mod tests {
     use super::*;
     use crate::menu::MenuAction;
-    use crate::rect::Rect;
     use agg_gui::event::Key;
     use agg_gui::{Framebuffer, GfxCtx};
 
@@ -317,6 +357,22 @@ mod tests {
         for pair in pictures.windows(2) {
             assert_ne!(pair[0], pair[1]);
         }
+    }
+
+    #[test]
+    fn without_a_gpu_hd_still_shows_the_ship() {
+        let mut g = alone();
+        g.ship.thrusting = true;
+        let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
+        let seen = |g: &Game| {
+            let at = painted(g, black);
+            let all = (150..240).flat_map(|y| (270..370).map(move |x| (x, y)));
+            all.map(|(x, y)| at(x, y)).collect::<Vec<_>>()
+        };
+        let legacy = seen(&g);
+        assert!(legacy.iter().any(|c| *c != [0, 0, 0]));
+        g.menu.graphics = Graphics::Hd;
+        assert_eq!(seen(&g), legacy);
     }
 
     #[test]

@@ -25,3 +25,6 @@ astrorock-wasm/pkg
 .cursor/
 
 demo_probe_*.png
+
+# Python
+__pycache__/

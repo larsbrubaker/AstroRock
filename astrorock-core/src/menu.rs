@@ -21,10 +21,13 @@ use crate::events::{Events, GameEvent};
 use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::input::{Binding, Bindings};
-use crate::menu_buttons::{all_buttons, really_quit_plate, Button, ButtonId};
+use crate::menu_buttons::{
+    all_buttons, really_quit_plate, Button, ButtonId, GRAPHICS_ARROWS, GRAPHICS_TOP,
+};
 use crate::menu_pages::ScoreTable;
 use crate::palette::{FadeBlits, Palette};
 use crate::rand::Rand;
+use crate::settings::Graphics;
 use crate::showcase::Showcase;
 
 /// `#define VERSION_NUMBER "V:1.0.2"` (+ the port's tag).
@@ -95,6 +98,8 @@ pub struct Menu {
     /// Config Sound slider fractions, 0 (silent) .. 1 (full).
     pub master_volume: f32,
     pub music_volume: f32,
+    /// HD or Legacy, the config page's second row.
+    pub graphics: Graphics,
     /// Slider art + drag state (menu_config.rs).
     pub(crate) grove: Frame,
     pub(crate) drag_tab: Frame,
@@ -139,6 +144,7 @@ impl Menu {
             bindings: Bindings::default(),
             master_volume: 1.0,
             music_volume: 1.0,
+            graphics: Graphics::default(),
             grove: assets::frame_from_indexed_png(assets::GROVE_PNG),
             drag_tab: assets::frame_from_indexed_png(assets::DRAG_PNG),
             dragging: None,
@@ -359,6 +365,11 @@ impl Menu {
                 self.settings_dirty = true;
                 None
             }
+            ButtonId::GraphicsLeft | ButtonId::GraphicsRight => {
+                self.graphics = self.graphics.other();
+                self.settings_dirty = true;
+                None
+            }
             ButtonId::CfgKeys => {
                 self.page = Page::ConfigKeys;
                 None
@@ -463,6 +474,22 @@ impl Menu {
                     Justify::Left,
                     BlitMode::Transparent0,
                 );
+                // The choice stands between its arrows, which are 16 wide.
+                let between = (GRAPHICS_ARROWS.0 + 16 + GRAPHICS_ARROWS.1) / 2;
+                let words = [
+                    ("Graphics", 230, Justify::Left),
+                    (self.graphics.label(), between, Justify::Center),
+                ];
+                for (text, x, justify) in words {
+                    self.font.print(
+                        screen,
+                        x,
+                        GRAPHICS_TOP,
+                        text,
+                        justify,
+                        BlitMode::Transparent0,
+                    );
+                }
             }
             Page::Credits => {
                 let lines = [
@@ -539,6 +566,44 @@ mod tests {
         let action = menu.on_mouse_up(151, 241, &mut ev);
         assert_eq!(action, Some(MenuAction::StartGame { level: 0 }));
         assert!(ev.drain().next().is_some(), "click sound queued");
+    }
+
+    #[test]
+    fn the_config_page_switches_between_hd_and_legacy() {
+        let mut menu = Menu::new();
+        let mut ev = Events::new();
+        menu.page = Page::Config;
+        assert_eq!(menu.graphics, Graphics::Legacy);
+        for (x, want) in [(435, Graphics::Hd), (355, Graphics::Legacy)] {
+            menu.settings_dirty = false;
+            menu.on_mouse_down(x, GRAPHICS_TOP + 5);
+            assert_eq!(menu.on_mouse_up(x, GRAPHICS_TOP + 5, &mut ev), None);
+            assert_eq!(menu.graphics, want);
+            assert!(menu.settings_dirty, "it is kept");
+        }
+        // The buttons under it moved down and still do what they did.
+        menu.on_mouse_down(260, 300);
+        menu.on_mouse_up(260, 300, &mut ev);
+        assert_eq!(menu.page, Page::ConfigKeys);
+    }
+
+    #[test]
+    fn no_two_buttons_of_a_page_overlap() {
+        let mut menu = Menu::new();
+        for (page, from_game) in [(Page::Config, false), (Page::Config, true)] {
+            (menu.page, menu.from_game) = (page, from_game);
+            let ids = menu.page_buttons();
+            for (i, &a) in ids.iter().enumerate() {
+                let ((x, y), size) = (menu.button_pos(a), menu.button(a).art()[0].bounds());
+                for &b in &ids[i + 1..] {
+                    let at = menu.button_pos(b);
+                    let hit = (x..x + size.width()).any(|x| {
+                        (y..y + size.height()).any(|y| menu.button(b).contains_at(at, x, y))
+                    });
+                    assert!(!hit, "{a:?} over {b:?}");
+                }
+            }
+        }
     }
 
     #[test]

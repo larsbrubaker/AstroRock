@@ -17,6 +17,40 @@ pub trait SettingsStore {
     fn save(&self, json: &str);
 }
 
+/// How the game's objects are drawn. Only the drawing: both play alike.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Graphics {
+    /// The 1997 pictures.
+    #[default]
+    Legacy,
+    /// 3D models at the window's resolution, for what has one so far: the
+    /// player's ship (hd_ship.rs).
+    Hd,
+}
+
+impl Graphics {
+    pub fn label(self) -> &'static str {
+        match self {
+            Graphics::Legacy => "Legacy",
+            Graphics::Hd => "HD",
+        }
+    }
+
+    fn from_label(label: &str) -> Self {
+        match label {
+            "HD" => Graphics::Hd,
+            _ => Graphics::Legacy,
+        }
+    }
+
+    pub(crate) fn other(self) -> Self {
+        match self {
+            Graphics::Legacy => Graphics::Hd,
+            Graphics::Hd => Graphics::Legacy,
+        }
+    }
+}
+
 /// Everything the game remembers between runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -41,6 +75,8 @@ pub struct Settings {
     pub traditional_scores: Vec<(String, u32)>,
     /// Touch-plate size preset ("S"/"M"/"L"/"XL").
     pub touch_size: String,
+    /// [`Graphics`], by its label.
+    pub graphics: String,
 }
 
 /// The 1997 fresh-install table.
@@ -73,6 +109,7 @@ impl Default for Settings {
             high_scores: default_high_scores(),
             traditional_scores: default_high_scores(),
             touch_size: "M".to_string(),
+            graphics: Graphics::default().label().to_string(),
         }
     }
 }
@@ -185,6 +222,7 @@ impl crate::game::Game {
             self.menu.high_scores = five_scores(s.high_scores);
             self.menu.traditional_scores = five_scores(s.traditional_scores);
             self.touch_size = crate::chrome::TouchSize::from_label(&s.touch_size);
+            self.menu.graphics = Graphics::from_label(&s.graphics);
         }
         self.settings_store = Some(store);
     }
@@ -204,6 +242,7 @@ impl crate::game::Game {
         s.high_scores = self.menu.high_scores.clone();
         s.traditional_scores = self.menu.traditional_scores.clone();
         s.touch_size = self.touch_size.label().to_string();
+        s.graphics = self.menu.graphics.label().to_string();
         store.save(&s.to_json());
     }
 
@@ -256,6 +295,22 @@ mod tests {
         assert_eq!(partial.start_level, 3);
         assert!(partial.music_on);
         assert_eq!(partial.master_volume, 1.0);
+    }
+
+    #[test]
+    fn hd_or_legacy_is_remembered() {
+        for graphics in [Graphics::Legacy, Graphics::Hd] {
+            let json = Settings {
+                graphics: graphics.label().into(),
+                ..Default::default()
+            }
+            .to_json();
+            let read = Settings::from_json(&json).unwrap();
+            assert_eq!(Graphics::from_label(&read.graphics), graphics);
+        }
+        // Saved before there was a choice.
+        let old = Settings::from_json("{}").unwrap();
+        assert_eq!(Graphics::from_label(&old.graphics), Graphics::Legacy);
     }
 
     #[test]

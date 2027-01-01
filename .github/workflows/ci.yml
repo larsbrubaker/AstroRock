@@ -24,6 +24,11 @@ jobs:
           git clone --depth 1 https://github.com/larsbrubaker/agg-rust.git ../agg-rust
           git clone --depth 1 https://github.com/larsbrubaker/tess2-rust.git ../tess2-rust
 
+      # The HD ship's 3D renderer (gfg-scene). Its own submodules are not
+      # needed: this workspace's patches stand in for them.
+      - name: Clone GFG-Engine sibling
+        run: git clone --depth 1 https://github.com/larsbrubaker/GFG-Engine.git ../GFG-Engine
+
       # rodio (astrorock-native) pulls in alsa-sys on Linux, which
       # needs the ALSA headers at build time; gilrs pulls libudev-sys,
       # which needs the udev headers.

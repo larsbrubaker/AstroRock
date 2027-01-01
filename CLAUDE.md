@@ -101,6 +101,21 @@ converts through the active palette to RGBA and presents via agg-gui.
 Palette tricks (fades, per-player remaps, translucency LUT) therefore
 work exactly as in 1997.
 
+### HD and Legacy
+
+The config page's Graphics row picks how objects are drawn, never how they
+play. Legacy is the 1997 pictures; HD draws a 3D model at the window's
+resolution for what has one (so far the player's ship, `hd_ship.rs`), through
+`gfg-scene` from the sibling checkout `../GFG-Engine/` (CI clones it).
+Positions, headings and collisions are the 2D game's in both.
+
+A model is built by a Blender script from sizes fitted to the 1997 pictures
+(`art/`): `fit_camera.py` finds the camera a sheet was rendered with,
+`ship/fit_ship.py` the sizes and the light, `ship/build_ship.py` writes
+`assets/models/ship.glb`, and
+`cargo run -p astrorock-core --example ship_sheet -- OUT_DIR` compares the
+result with all 32 pictures, drawn by the game's own renderer.
+
 ## Assets
 
 Converted once by `astrorock-tools` from the originals, committed to

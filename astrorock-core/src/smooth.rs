@@ -117,6 +117,19 @@ const OVERLAY_ALPHA: f32 = 0.75;
 /// Straight-alpha RGBA, shared with the window's texture cache.
 type Picture = Arc<Vec<u8>>;
 
+/// Draw only inside `area` of the 640x480 screen, which the game surface at
+/// `game` (x, y, w, h; y up) shows.
+pub(crate) fn clip_to(ctx: &mut dyn DrawCtx, game: (f64, f64, f64, f64), area: &Rect) {
+    let (dx, dy, dw, dh) = game;
+    let (zoom_x, zoom_y) = (dw / SCREEN_W as f64, dh / SCREEN_H as f64);
+    ctx.clip_rect(
+        dx + area.left as f64 * zoom_x,
+        dy + dh - area.bottom as f64 * zoom_y,
+        area.width() as f64 * zoom_x,
+        area.height() as f64 * zoom_y,
+    );
+}
+
 /// RGBA copies of the art, made the first time each is shown. The keys are
 /// addresses, so this lives and dies with the art it copies.
 #[derive(Default)]
@@ -147,12 +160,7 @@ impl Pictures {
         let (dx, dy, dw, dh) = game;
         let (zoom_x, zoom_y) = (dw / SCREEN_W as f64, dh / SCREEN_H as f64);
         ctx.save();
-        ctx.clip_rect(
-            dx + area.left as f64 * zoom_x,
-            dy + dh - area.bottom as f64 * zoom_y,
-            area.width() as f64 * zoom_x,
-            area.height() as f64 * zoom_y,
-        );
+        clip_to(ctx, game, area);
         for p in placed {
             let picture = self.get(p.art, p.look, looks, palette);
             // One clear pixel all round, so an edge between two pixels of

@@ -10,6 +10,11 @@ use crate::menu::{Menu, Page};
 use crate::palette::Palette;
 use crate::rect::Rect;
 
+/// The config page's Graphics row, under Start Level's at 254 (modern).
+pub(crate) const GRAPHICS_TOP: i32 = 274;
+/// Its arrows' x, with room for "Legacy" between them.
+pub(crate) const GRAPHICS_ARROWS: (i32, i32) = (350, 430);
+
 pub(crate) struct Button {
     up: Frame,
     down: Frame,
@@ -32,6 +37,8 @@ pub(crate) enum ButtonId {
     Done,
     LevelDown,
     LevelUp,
+    GraphicsLeft,
+    GraphicsRight,
     CfgKeys,
     CfgSound,
     QuitYes,
@@ -203,6 +210,18 @@ pub(crate) fn all_buttons() -> Vec<Button> {
         Button::new(assets::DONE_PNG, 245, 370, ButtonId::Done),
         Button::new(assets::BUTTONL_PNG, 350, 254, ButtonId::LevelDown),
         Button::new(assets::BUTTONR_PNG, 400, 254, ButtonId::LevelUp),
+        Button::new(
+            assets::BUTTONL_PNG,
+            GRAPHICS_ARROWS.0,
+            GRAPHICS_TOP,
+            ButtonId::GraphicsLeft,
+        ),
+        Button::new(
+            assets::BUTTONR_PNG,
+            GRAPHICS_ARROWS.1,
+            GRAPHICS_TOP,
+            ButtonId::GraphicsRight,
+        ),
         Button::new(assets::CFGKEYS_PNG, 245, 284, ButtonId::CfgKeys),
         Button::new(assets::CFGSND_PNG, 245, 324, ButtonId::CfgSound),
         Button::new(assets::YES_PNG, 136, 310, ButtonId::QuitYes),
@@ -256,6 +275,8 @@ impl Menu {
             Page::Config if self.from_game => &[
                 ButtonId::LevelDown,
                 ButtonId::LevelUp,
+                ButtonId::GraphicsLeft,
+                ButtonId::GraphicsRight,
                 ButtonId::CfgKeys,
                 ButtonId::CfgSound,
                 ButtonId::Done,
@@ -264,6 +285,8 @@ impl Menu {
             Page::Config => &[
                 ButtonId::LevelDown,
                 ButtonId::LevelUp,
+                ButtonId::GraphicsLeft,
+                ButtonId::GraphicsRight,
                 ButtonId::CfgKeys,
                 ButtonId::CfgSound,
                 ButtonId::Done,
@@ -299,6 +322,14 @@ impl Menu {
     /// counterpart) rearranges its bottom row so Quit doesn't overlap
     /// Done — side by side in the main page's two columns.
     pub(crate) fn button_pos(&self, id: ButtonId) -> (i32, i32) {
+        // Two of its buttons move over for the Graphics row.
+        if self.page == Page::Config {
+            match id {
+                ButtonId::CfgKeys => return (245, 297),
+                ButtonId::CfgSound => return (245, 331),
+                _ => {}
+            }
+        }
         if self.from_game && self.page == Page::Config {
             match id {
                 ButtonId::Done => return (136, 370),

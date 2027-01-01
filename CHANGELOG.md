@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- HD: on the config page, Graphics switches between Legacy, the 1997
+  pictures, and HD, which so far draws the player's ship as a 3D model at
+  the window's full resolution. The model follows the 1997 pictures and the
+  box art. Both play exactly the same.
 - Traditional: a new game on the start screen that plays like the 1979
   arcade original. One fixed screen that wraps at the edges, one hit
   loses the ship, three ships and another every 10,000 points, four
