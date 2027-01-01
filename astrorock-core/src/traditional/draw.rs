@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use agg_gui::draw_ctx::DrawCtx;
 
+use super::saucer::{BIG_SCALE, SMALL_SCALE};
 use super::{screen_rect, ShipState, Traditional};
 use crate::assets;
 use crate::font::{Font, Justify};
@@ -26,9 +27,10 @@ const HINT_BEATS: u32 = 150;
 
 pub(super) struct Drawing {
     stars: Vec<(i32, i32)>,
-    /// Full-size art for what collides at half size.
+    /// Full-size art for what collides at a smaller one.
     ship: Rc<FrameSequence>,
     shot: Rc<FrameSequence>,
+    saucer: Rc<FrameSequence>,
     saucer_shot: Rc<FrameSequence>,
     flames: [Rc<FrameSequence>; 5],
     pictures: Pictures,
@@ -56,6 +58,7 @@ impl Drawing {
                 .collect(),
             ship: sequence::ship(),
             shot: sequence::shot01(),
+            saucer: sequence::gloop(),
             saucer_shot: sequence::shothk(),
             flames: [
                 sequence::thrust0(),
@@ -121,8 +124,8 @@ impl Traditional {
             }
         }
         if let Some(saucer) = &self.saucer {
-            let scale = if saucer.small { 0.5 } else { 1.0 };
-            let art = frame_of(&self.art.big_saucer, &saucer.sprite);
+            let scale = if saucer.small { SMALL_SCALE } else { BIG_SCALE };
+            let art = frame_of(&d.saucer, &saucer.sprite);
             place(&saucer.sprite, art, Look::Plain, scale);
         }
         if let ShipState::GameOver(_) = self.state {

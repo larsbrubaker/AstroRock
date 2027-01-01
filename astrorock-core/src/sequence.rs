@@ -71,34 +71,44 @@ impl FrameSequence {
     }
 
     /// The same sequence at half size (modern): Traditional mode fits the
-    /// whole world on one screen, so its ship is drawn smaller. Each pixel
-    /// is the most common of the four it replaces, never a new color, so
-    /// palette remaps still apply. A pixel is solid when two of the four are.
+    /// whole world on one screen, so its ship is drawn smaller.
     pub fn half_size(&self) -> Rc<Self> {
+        self.shrunk(0.5)
+    }
+
+    /// The same sequence at `scale`, below 1. Each pixel is the most common
+    /// of those it replaces, never a new color, so palette remaps still
+    /// apply. A pixel is solid when half of them are.
+    pub fn shrunk(&self, scale: f64) -> Rc<Self> {
+        let size = |n: i32| (n as f64 * scale).ceil() as i32;
+        // The pixels that the one at `n` replaces.
+        let from = |n: i32| {
+            let start = (n as f64 / scale) as i32;
+            start..(((n + 1) as f64 / scale) as i32).max(start + 1)
+        };
         let frames = self
             .frames
             .iter()
             .map(|f| {
-                let mut half = Frame::new((f.width + 1) / 2, (f.height + 1) / 2);
-                half.hot_x = f.hot_x / 2;
-                half.hot_y = f.hot_y / 2;
-                for y in 0..half.height {
-                    for x in 0..half.width {
-                        let solid: Vec<u8> = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                            .iter()
-                            .map(|(dx, dy)| (x * 2 + dx, y * 2 + dy))
+                let mut small = Frame::new(size(f.width), size(f.height));
+                small.hot_x = (f.hot_x as f64 * scale) as i32;
+                small.hot_y = (f.hot_y as f64 * scale) as i32;
+                for y in 0..small.height {
+                    for x in 0..small.width {
+                        let solid: Vec<u8> = from(y)
+                            .flat_map(|sy| from(x).map(move |sx| (sx, sy)))
                             .filter(|&(sx, sy)| sx < f.width && sy < f.height)
                             .map(|(sx, sy)| f.get(sx, sy))
                             .filter(|&c| c != 0)
                             .collect();
-                        if solid.len() >= 2 {
+                        if solid.len() * 2 >= from(x).len() * from(y).len() {
                             let count = |c: u8| solid.iter().filter(|&&o| o == c).count();
                             let color = solid.iter().copied().max_by_key(|&c| count(c));
-                            half.pset(x, y, color.expect("two or more pixels"));
+                            small.pset(x, y, color.expect("half of them"));
                         }
                     }
                 }
-                half
+                small
             })
             .collect();
         Rc::new(Self {

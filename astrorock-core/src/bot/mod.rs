@@ -1,7 +1,8 @@
 //! # The computer pilot — flies the ship in the demos
 //!
 //! It plays by the player's rules: it reads the field and answers with the
-//! same six keys a person holds, once per 30 Hz beat. Nothing about the
+//! same six keys a person holds, once per 30 Hz beat, and like a person it can
+//! let go of a turn key partway through one. Nothing about the
 //! game bends for it, and its own small irregularities come from its own
 //! random numbers, never the game's.
 //!
@@ -27,13 +28,14 @@ use crate::game::{Game, WORLD_H, WORLD_W};
 use crate::input::KeysHeld;
 use crate::rand::Rand;
 use crate::sprite::Sprite;
+use crate::turning;
 use goals::{Goal, Goals};
 use hands::Hands;
 
 /// Beats a plan looks ahead.
 const HORIZON: usize = 32;
 /// Rotation frames in a full turn; the ship turns one per beat.
-const FRAMES: i32 = 32;
+const FRAMES: f32 = turning::FRAMES;
 /// The ship's physics, from pship.rs.
 const ACCELERATION: f32 = 1.2;
 const FRICTION: f32 = 0.98;
@@ -130,7 +132,7 @@ enum Purpose {
 
 #[derive(Clone, Copy)]
 struct Plan {
-    heading: i32,
+    heading: f32,
     burn: usize,
 }
 
@@ -174,7 +176,7 @@ impl Bot {
         Self {
             rand,
             plan: Plan {
-                heading: 0,
+                heading: 0.0,
                 burn: 0,
             },
             aiming: false,
@@ -187,17 +189,18 @@ impl Bot {
         }
     }
 
-    /// The keys to hold for the coming beat.
-    pub fn think(&mut self, game: &Game) -> KeysHeld {
+    /// The keys to hold for the coming beat, and how much of it the turn key
+    /// is down for: -1 (left all through it) to 1.
+    pub fn think(&mut self, game: &Game) -> (KeysHeld, f32) {
         let ship = &game.ship.sprite;
         let field = Field::read(game);
-        let frame = ship.cur_frame as i32;
+        let frame = ship.cur_frame;
         self.goals.update(&field, game, &mut self.rand);
         let purpose = self.purpose(&field, ship);
 
         if let (true, Purpose::Shoot { aim, .. }) = (self.aiming, &purpose) {
             // Follow the target around, but not every last twitch of it.
-            if turn_beats(self.plan.heading, aim.heading) >= 2 {
+            if turn_beats(self.plan.heading, aim.heading) >= 1.0 {
                 self.plan.heading = aim.heading;
             }
         }
@@ -209,12 +212,12 @@ impl Bot {
             outcome = self.decide(&field, game, &purpose, outcome);
         }
 
-        let near = |heading: i32| {
+        let near = |heading: f32| {
             first_hit_along(&field, ship, heading, SHOT_SPEED, SHOT_BEATS)
                 .is_some_and(|t| !t.closed)
         };
         // Close enough to try: a person fires a touch early and late.
-        let lined_up = (-1..=1).any(|off| near((frame + off).rem_euclid(FRAMES)));
+        let lined_up = [-1.0, 0.0, 1.0].iter().any(|off| near(frame + off));
 
         self.bomb_wait = self.bomb_wait.saturating_sub(1);
         let bomb = game.ship.num_bombs > 0
@@ -228,11 +231,11 @@ impl Bot {
         let turn = self.hands.turn(frame, self.plan.heading, startled);
         let thrust = self.hands.thrust(
             &mut self.plan.burn,
-            turn_beats(frame, self.plan.heading) <= 1,
+            turn_beats(frame, self.plan.heading) <= 1.0,
         );
-        KeysHeld {
-            left: turn < 0,
-            right: turn > 0,
+        let keys = KeysHeld {
+            left: turn < 0.0,
+            right: turn > 0.0,
             thrust,
             // It takes a beat to come up, so call for it a little early.
             shield: self
@@ -242,7 +245,8 @@ impl Bot {
                 .hands
                 .fire(lined_up, game.ship.num_rapids > 0, &mut self.rand),
             bomb,
-        }
+        };
+        (keys, turn)
     }
 
     /// What it is up to, in a word.
@@ -284,14 +288,14 @@ impl Bot {
         let course = self.plan.heading;
         let mut best = now;
         let mut to_beat = best.cost - CHANGE_OF_MIND;
-        let headings = (0..FRAMES).step_by(2).map(|h| (h, false));
+        let headings = (0..FRAMES as i32).step_by(2).map(|h| (h as f32, false));
         let target = match purpose {
             Purpose::Shoot { aim, .. } => Some((aim.heading, true)),
             Purpose::Reach(pos, vel) => Some((push_toward(*pos, *vel, &game.ship.sprite), false)),
             _ => None,
         };
         for (heading, aiming) in headings.chain(target) {
-            let change = turn_beats(course, heading) as f32 * CHANGE_OF_COURSE;
+            let change = turn_beats(course, heading) * CHANGE_OF_COURSE;
             for burn in BURNS {
                 let plan = Plan { heading, burn };
                 let result = fly(field, game, plan, purpose);
@@ -311,7 +315,7 @@ impl Bot {
 pub(crate) fn spawn_is_fair(game: &Game) -> bool {
     let field = Field::read(game);
     let still = Plan {
-        heading: 0,
+        heading: 0.0,
         burn: 0,
     };
     fly(&field, game, still, &Purpose::Drift)
@@ -448,19 +452,19 @@ impl Field {
 
 /// The target it is working on: which way to point, and where it is.
 struct Aim {
-    heading: i32,
+    heading: f32,
     pos: (f32, f32),
     vel: (f32, f32),
 }
 
 /// The heading whose shot meets the target. A shot carries the ship's own
 /// speed, so everything here is measured from the moving ship.
-fn lead(t: &Target, ship: &Sprite) -> i32 {
+fn lead(t: &Target, ship: &Sprite) -> f32 {
     let vel = (t.vel.0 - ship.x_delta, t.vel.1 - ship.y_delta);
-    let frame = ship.cur_frame as i32;
+    let frame = ship.cur_frame;
     let mut heading = heading_of(t.pos);
     for _ in 0..3 {
-        let turn = turn_beats(frame, heading) as f32;
+        let turn = turn_beats(frame, heading);
         let at = |beats: f32| (t.pos.0 + vel.0 * beats, t.pos.1 + vel.1 * beats);
         let flight = (length(at(turn)) / SHOT_SPEED).min(SHOT_BEATS as f32);
         heading = heading_of(at(turn + flight));
@@ -470,7 +474,7 @@ fn lead(t: &Target, ship: &Sprite) -> i32 {
 
 /// Which way to burn to meet something drifting: what is missing between
 /// the speed the ship has and the speed that would take it there.
-fn push_toward(pos: (f32, f32), vel: (f32, f32), ship: &Sprite) -> i32 {
+fn push_toward(pos: (f32, f32), vel: (f32, f32), ship: &Sprite) -> f32 {
     let beats = (length(pos) / 7.0).clamp(8.0, HORIZON as f32);
     heading_of((
         pos.0 / beats + vel.0 - ship.x_delta,
@@ -481,7 +485,7 @@ fn push_toward(pos: (f32, f32), vel: (f32, f32), ship: &Sprite) -> i32 {
 /// Fly one plan and see what it costs.
 fn fly(field: &Field, game: &Game, plan: Plan, purpose: &Purpose) -> Outcome {
     let ship = &game.ship.sprite;
-    let mut frame = ship.cur_frame as i32;
+    let mut frame = ship.cur_frame;
     let (mut x, mut y) = (0.0f32, 0.0f32);
     let (mut vx, mut vy) = (ship.x_delta, ship.y_delta);
     let mut burn = plan.burn;
@@ -528,8 +532,8 @@ fn fly(field: &Field, game: &Game, plan: Plan, purpose: &Purpose) -> Outcome {
                 near[i] = near[i].max((CLEARANCE - gap) * t.damage * 0.012);
             }
         }
-        if burn > 0 && turn_beats(frame, plan.heading) <= 1 {
-            let angle = (frame * 360 / FRAMES) as u32;
+        if burn > 0 && turn_beats(frame, plan.heading) <= 1.0 {
+            let angle = turning::degrees(frame);
             vx += fixed_trig::sin_d(angle) * ACCELERATION;
             vy -= fixed_trig::cos_d(angle) * ACCELERATION;
             burn -= 1;
@@ -538,7 +542,7 @@ fn fly(field: &Field, game: &Game, plan: Plan, purpose: &Purpose) -> Outcome {
         vy *= FRICTION;
         x += vx;
         y += vy;
-        frame = (frame + turn_toward(frame, plan.heading)).rem_euclid(FRAMES);
+        frame = turning::wrap(frame + turn_toward(frame, plan.heading));
 
         if let Purpose::Reach(pos, vel) = purpose {
             let b = beat as f32;
@@ -572,7 +576,7 @@ fn fly(field: &Field, game: &Game, plan: Plan, purpose: &Purpose) -> Outcome {
             };
             // Pointing at it only matters from where a shot would reach.
             if length(aim.pos) < SHOT_SPEED * SHOT_BEATS as f32 {
-                cost += turn_beats(plan.heading, aim.heading) as f32 * 3.5;
+                cost += turn_beats(plan.heading, aim.heading) * 3.5;
             }
         }
         Purpose::Reach(pos, vel) => {
@@ -604,11 +608,11 @@ fn fly(field: &Field, game: &Game, plan: Plan, purpose: &Purpose) -> Outcome {
 fn first_hit_along<'a>(
     field: &'a Field,
     ship: &Sprite,
-    heading: i32,
+    heading: f32,
     speed: f32,
     beats: usize,
 ) -> Option<&'a Target> {
-    let angle = (heading * 360 / FRAMES) as u32;
+    let angle = turning::degrees(heading);
     let dir = (fixed_trig::sin_d(angle), -fixed_trig::cos_d(angle));
     let vel = (dir.0 * speed + ship.x_delta, dir.1 * speed + ship.y_delta);
     let start = (dir.0 * speed * 1.3, dir.1 * speed * 1.3);
@@ -647,24 +651,21 @@ fn nearest(delta: f32, size: f32) -> f32 {
     }
 }
 
-/// The rotation frame that points along `v` (0 = up, clockwise).
-fn heading_of(v: (f32, f32)) -> i32 {
+/// The heading (turning.rs) that points along `v`: 0 = up, clockwise.
+fn heading_of(v: (f32, f32)) -> f32 {
     let turns = libm::atan2f(v.0, -v.1) / std::f32::consts::TAU;
-    (turns * FRAMES as f32).round() as i32 & (FRAMES - 1)
+    turning::wrap(turns * FRAMES)
 }
 
-/// One beat's turn from one heading toward another: -1, 0 or 1.
-fn turn_toward(from: i32, to: i32) -> i32 {
-    match (to - from).rem_euclid(FRAMES) {
-        0 => 0,
-        right if right <= FRAMES / 2 => 1,
-        _ => -1,
-    }
+/// One beat's turn from one heading toward another, -1 to 1: all of the way
+/// there if that is less.
+fn turn_toward(from: f32, to: f32) -> f32 {
+    nearest(to - from, FRAMES).clamp(-1.0, 1.0)
 }
 
-fn turn_beats(from: i32, to: i32) -> i32 {
-    let right = (to - from).rem_euclid(FRAMES);
-    right.min(FRAMES - right)
+/// The beats it takes to turn from one heading to another.
+fn turn_beats(from: f32, to: f32) -> f32 {
+    nearest(to - from, FRAMES).abs()
 }
 
 #[cfg(test)]

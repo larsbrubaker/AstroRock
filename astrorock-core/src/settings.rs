@@ -77,6 +77,8 @@ pub struct Settings {
     pub touch_size: String,
     /// [`Graphics`], by its label.
     pub graphics: String,
+    /// Demos start by themselves (attract.rs).
+    pub attract: bool,
 }
 
 /// The 1997 fresh-install table.
@@ -110,6 +112,7 @@ impl Default for Settings {
             traditional_scores: default_high_scores(),
             touch_size: "M".to_string(),
             graphics: Graphics::default().label().to_string(),
+            attract: true,
         }
     }
 }
@@ -223,6 +226,7 @@ impl crate::game::Game {
             self.menu.traditional_scores = five_scores(s.traditional_scores);
             self.touch_size = crate::chrome::TouchSize::from_label(&s.touch_size);
             self.menu.graphics = Graphics::from_label(&s.graphics);
+            self.menu.attract = s.attract;
         }
         self.settings_store = Some(store);
     }
@@ -243,6 +247,7 @@ impl crate::game::Game {
         s.traditional_scores = self.menu.traditional_scores.clone();
         s.touch_size = self.touch_size.label().to_string();
         s.graphics = self.menu.graphics.label().to_string();
+        s.attract = self.menu.attract;
         store.save(&s.to_json());
     }
 
@@ -293,7 +298,7 @@ mod tests {
         // Partial JSON fills the rest with defaults (serde(default)).
         let partial = Settings::from_json(r#"{"start_level": 3}"#).unwrap();
         assert_eq!(partial.start_level, 3);
-        assert!(partial.music_on);
+        assert!(partial.music_on && partial.attract);
         assert_eq!(partial.master_volume, 1.0);
     }
 

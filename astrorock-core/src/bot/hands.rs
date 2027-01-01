@@ -6,6 +6,8 @@ use crate::rand::Rand;
 
 /// Beats a finger rests between two strokes on the turn keys.
 const TURN_REST: u32 = 3;
+/// How far off a heading has to be, in beats of turning, to put it right.
+const NOTICED: f32 = 1.5;
 /// The shortest press of the thrust key, and the shield's.
 const THRUST_PRESS: u32 = 4;
 const SHIELD_PRESS: u32 = 5;
@@ -26,21 +28,29 @@ pub(super) struct Hands {
 
 impl Hands {
     /// Turn in one held stroke, then leave it alone until it is off by
-    /// enough to notice.
-    pub fn turn(&mut self, frame: i32, heading: i32, hurry: bool) -> i32 {
-        let way = turn_toward(frame, heading);
-        if self.turning != 0 {
-            if way != self.turning {
-                self.turning = 0;
-                self.turn_rest = if hurry { 1 } else { TURN_REST };
+    /// enough to notice. The answer is how much of the beat the key is down
+    /// for, left below zero: it is let go when the ship points right.
+    pub fn turn(&mut self, frame: f32, heading: f32, hurry: bool) -> f32 {
+        let turn = turn_toward(frame, heading);
+        let way = if turn < 0.0 { -1 } else { 1 };
+        if self.turning == 0 {
+            self.turn_rest = self.turn_rest.saturating_sub(1);
+            if self.turn_rest > 0 || turn_beats(frame, heading) < NOTICED {
+                return 0.0;
             }
-            return self.turning;
-        }
-        self.turn_rest = self.turn_rest.saturating_sub(1);
-        if self.turn_rest == 0 && turn_beats(frame, heading) >= 2 {
             self.turning = way;
         }
-        self.turning
+        let there = turn.abs() < 1.0;
+        if way != self.turning || there {
+            self.turning = 0;
+            self.turn_rest = if hurry { 1 } else { TURN_REST };
+        }
+        // What it was turning to may have gone past the other way.
+        if there || self.turning != 0 {
+            turn
+        } else {
+            0.0
+        }
     }
 
     /// Burn for as long as the plan says, but never a flicker of the key.

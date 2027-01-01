@@ -366,3 +366,16 @@ mod in_the_game {
         assert_eq!(g.rand_sync(), before);
     }
 }
+
+#[test]
+fn the_saucers_are_sized_by_the_ship() {
+    let (g, _) = alone();
+    let long = |art: &FrameSequence| {
+        let sizes = art.frames.iter().map(|f| f.width.max(f.height));
+        sizes.sum::<i32>() as f32 / art.frames.len() as f32
+    };
+    let ship = long(&sequence::ship().half_size());
+    let (big, small) = (long(&g.art.big_saucer), long(&g.art.small_saucer));
+    assert!((0.9..1.4).contains(&(big / ship)), "{big} to {ship}");
+    assert!((0.45..0.55).contains(&(small / big)), "{small} to {big}");
+}

@@ -38,18 +38,21 @@ fn main() {
         g.on_mouse_up(x, y);
     };
     if mode == "keys" || mode == "sound" {
-        click(&mut game, 350, 280); // Configure (344, 272)
+        click(&mut game, 350, 290); // Configure (344, 279)
         if mode == "keys" {
-            click(&mut game, 250, 290); // Config Controls (245, 284)
+            click(&mut game, 250, 308); // Config Controls (245, 302)
         } else {
-            click(&mut game, 250, 330); // Config Sound (245, 324)
+            click(&mut game, 250, 341); // Config Sound (245, 335)
         }
     }
+    if mode == "config" {
+        click(&mut game, 350, 290); // Configure (344, 279)
+    }
     if mode == "help" {
-        click(&mut game, 350, 320); // Help (344, 312)
+        click(&mut game, 350, 320); // Help (344, 314)
     }
     if mode == "high" {
-        click(&mut game, 140, 320); // View High Scores (136, 312)
+        click(&mut game, 140, 320); // View High Scores (136, 314)
     }
     for _ in 0..beats {
         now += 34;

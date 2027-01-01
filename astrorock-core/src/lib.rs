@@ -13,6 +13,7 @@
 //! `todo.md` at the workspace root.
 
 pub mod assets;
+mod attract;
 pub mod audio;
 pub mod bombers;
 pub mod bombs;

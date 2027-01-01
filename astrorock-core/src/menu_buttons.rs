@@ -10,10 +10,18 @@ use crate::menu::{Menu, Page};
 use crate::palette::Palette;
 use crate::rect::Rect;
 
-/// The config page's Graphics row, under Start Level's at 254 (modern).
-pub(crate) const GRAPHICS_TOP: i32 = 274;
-/// Its arrows' x, with room for "Legacy" between them.
-pub(crate) const GRAPHICS_ARROWS: (i32, i32) = (350, 430);
+/// The main page's rows, 35 apart. They were 40 apart from 232, and sat too
+/// high in the window (modern).
+const MAIN_ROWS: [i32; 5] = [244, 279, 314, 349, 386];
+
+/// The config page's rows: Start Level, which was at 254, and two modern
+/// ones under it.
+pub(crate) const START_LEVEL_TOP: i32 = 244;
+pub(crate) const GRAPHICS_TOP: i32 = 263;
+pub(crate) const ATTRACT_TOP: i32 = 282;
+/// Where their names start, and their arrows, with room for "Legacy" between.
+pub(crate) const CHOICE_NAMES: i32 = 210;
+pub(crate) const CHOICE_ARROWS: (i32, i32) = (344, 424);
 
 pub(crate) struct Button {
     up: Frame,
@@ -39,6 +47,8 @@ pub(crate) enum ButtonId {
     LevelUp,
     GraphicsLeft,
     GraphicsRight,
+    AttractLeft,
+    AttractRight,
     CfgKeys,
     CfgSound,
     QuitYes,
@@ -196,31 +206,54 @@ pub(crate) fn really_quit_plate(menu_palette: &Palette) -> Frame {
 
 /// Every button on every page.
 pub(crate) fn all_buttons() -> Vec<Button> {
-    // The shipped coordinates from StartScreenInit.
+    // The shipped coordinates from StartScreenInit, but for the rows at the
+    // top of this file.
     vec![
-        Button::new(assets::STRGM_PNG, 136, 232, ButtonId::StartGame),
-        Button::traditional(344, 232),
-        Button::new(assets::NETR_PNG, 136, 272, ButtonId::NetRock),
-        Button::new(assets::VHIGH_PNG, 136, 312, ButtonId::ViewHigh),
-        Button::new(assets::CRED_PNG, 136, 352, ButtonId::Credits),
-        Button::new(assets::CONFIG_PNG, 344, 272, ButtonId::Config),
-        Button::new(assets::HELP_PNG, 344, 312, ButtonId::Help),
-        Button::new(assets::QUIT_PNG, 344, 352, ButtonId::Quit),
-        Button::new(assets::DEMO_PNG, 295, 390, ButtonId::Demo),
+        Button::new(assets::STRGM_PNG, 136, MAIN_ROWS[0], ButtonId::StartGame),
+        Button::traditional(344, MAIN_ROWS[0]),
+        Button::new(assets::NETR_PNG, 136, MAIN_ROWS[1], ButtonId::NetRock),
+        Button::new(assets::VHIGH_PNG, 136, MAIN_ROWS[2], ButtonId::ViewHigh),
+        Button::new(assets::CRED_PNG, 136, MAIN_ROWS[3], ButtonId::Credits),
+        Button::new(assets::CONFIG_PNG, 344, MAIN_ROWS[1], ButtonId::Config),
+        Button::new(assets::HELP_PNG, 344, MAIN_ROWS[2], ButtonId::Help),
+        Button::new(assets::QUIT_PNG, 344, MAIN_ROWS[3], ButtonId::Quit),
+        Button::new(assets::DEMO_PNG, 295, MAIN_ROWS[4], ButtonId::Demo),
         Button::new(assets::DONE_PNG, 245, 370, ButtonId::Done),
-        Button::new(assets::BUTTONL_PNG, 350, 254, ButtonId::LevelDown),
-        Button::new(assets::BUTTONR_PNG, 400, 254, ButtonId::LevelUp),
         Button::new(
             assets::BUTTONL_PNG,
-            GRAPHICS_ARROWS.0,
+            350,
+            START_LEVEL_TOP,
+            ButtonId::LevelDown,
+        ),
+        Button::new(
+            assets::BUTTONR_PNG,
+            CHOICE_ARROWS.1,
+            START_LEVEL_TOP,
+            ButtonId::LevelUp,
+        ),
+        Button::new(
+            assets::BUTTONL_PNG,
+            CHOICE_ARROWS.0,
             GRAPHICS_TOP,
             ButtonId::GraphicsLeft,
         ),
         Button::new(
             assets::BUTTONR_PNG,
-            GRAPHICS_ARROWS.1,
+            CHOICE_ARROWS.1,
             GRAPHICS_TOP,
             ButtonId::GraphicsRight,
+        ),
+        Button::new(
+            assets::BUTTONL_PNG,
+            CHOICE_ARROWS.0,
+            ATTRACT_TOP,
+            ButtonId::AttractLeft,
+        ),
+        Button::new(
+            assets::BUTTONR_PNG,
+            CHOICE_ARROWS.1,
+            ATTRACT_TOP,
+            ButtonId::AttractRight,
         ),
         Button::new(assets::CFGKEYS_PNG, 245, 284, ButtonId::CfgKeys),
         Button::new(assets::CFGSND_PNG, 245, 324, ButtonId::CfgSound),
@@ -277,6 +310,8 @@ impl Menu {
                 ButtonId::LevelUp,
                 ButtonId::GraphicsLeft,
                 ButtonId::GraphicsRight,
+                ButtonId::AttractLeft,
+                ButtonId::AttractRight,
                 ButtonId::CfgKeys,
                 ButtonId::CfgSound,
                 ButtonId::Done,
@@ -287,6 +322,8 @@ impl Menu {
                 ButtonId::LevelUp,
                 ButtonId::GraphicsLeft,
                 ButtonId::GraphicsRight,
+                ButtonId::AttractLeft,
+                ButtonId::AttractRight,
                 ButtonId::CfgKeys,
                 ButtonId::CfgSound,
                 ButtonId::Done,
@@ -322,11 +359,11 @@ impl Menu {
     /// counterpart) rearranges its bottom row so Quit doesn't overlap
     /// Done — side by side in the main page's two columns.
     pub(crate) fn button_pos(&self, id: ButtonId) -> (i32, i32) {
-        // Two of its buttons move over for the Graphics row.
+        // Two of its buttons move over for the modern rows.
         if self.page == Page::Config {
             match id {
-                ButtonId::CfgKeys => return (245, 297),
-                ButtonId::CfgSound => return (245, 331),
+                ButtonId::CfgKeys => return (245, 302),
+                ButtonId::CfgSound => return (245, 335),
                 _ => {}
             }
         }
@@ -340,7 +377,7 @@ impl Menu {
         // Quit is hidden on wasm — Credits centers into its row.
         #[cfg(target_arch = "wasm32")]
         if self.page == Page::Main && id == ButtonId::Credits {
-            return (245, 352);
+            return (240, MAIN_ROWS[3]);
         }
         let b = self.button(id);
         (b.x, b.y)

@@ -176,8 +176,8 @@ impl Traditional {
             ],
             shot: sequence::shot01().half_size(),
             saucer_shot: sequence::shothk().half_size(),
-            big_saucer: sequence::gloop(),
-            small_saucer: sequence::gloop().half_size(),
+            big_saucer: sequence::gloop().shrunk(saucer::BIG_SCALE),
+            small_saucer: sequence::gloop().shrunk(saucer::SMALL_SCALE),
         };
         let drawing = draw::Drawing::new(&mut rand);
 

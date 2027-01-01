@@ -2,20 +2,43 @@ use super::*;
 use crate::demo::DEMO_LEVELS;
 
 #[test]
-fn turns_go_the_short_way_round() {
-    assert_eq!(turn_toward(0, 5), 1);
-    assert_eq!(turn_toward(0, 30), -1);
-    assert_eq!(turn_toward(30, 2), 1);
-    assert_eq!(turn_toward(7, 7), 0);
-    assert_eq!(turn_beats(30, 2), 4);
+fn turns_go_the_short_way_round_and_stop_on_the_heading() {
+    assert_eq!(turn_toward(0.0, 5.0), 1.0);
+    assert_eq!(turn_toward(0.0, 30.0), -1.0);
+    assert_eq!(turn_toward(30.0, 2.0), 1.0);
+    assert_eq!(turn_toward(7.5, 7.5), 0.0);
+    assert_eq!(turn_toward(31.75, 0.25), 0.5);
+    assert_eq!(turn_beats(30.0, 2.5), 4.5);
+}
+
+#[test]
+fn a_turn_ends_on_the_heading_between_two_pictures() {
+    for to in [5.3, 27.6, 2.0] {
+        let (mut hands, mut at) = (Hands::default(), 0.0);
+        for _ in 0..12 {
+            at = turning::wrap(at + hands.turn(at, to, false));
+        }
+        assert!(turn_beats(at, to) < 1e-4, "{at} for {to}");
+    }
+}
+
+#[test]
+fn the_pilot_points_between_the_pictures() {
+    let mut game = Game::new(None);
+    game.start_demo(12, 2);
+    let mut between = 0;
+    while game.demo_run_beat() {
+        between += u32::from(game.ship.sprite.cur_frame.fract() != 0.0);
+    }
+    assert!(between > 300, "{between} beats");
 }
 
 #[test]
 fn headings_match_the_ship_art() {
-    assert_eq!(heading_of((0.0, -1.0)), 0); // up
-    assert_eq!(heading_of((1.0, 0.0)), 8); // right
-    assert_eq!(heading_of((0.0, 1.0)), 16); // down
-    assert_eq!(heading_of((-1.0, 0.0)), 24); // left
+    assert_eq!(heading_of((0.0, -1.0)), 0.0); // up
+    assert_eq!(heading_of((1.0, 0.0)), 8.0); // right
+    assert_eq!(heading_of((0.0, 1.0)), 16.0); // down
+    assert_eq!(heading_of((-1.0, 0.0)), 24.0); // left
 }
 
 #[test]
@@ -168,8 +191,9 @@ fn it_fetches_a_power_up_even_one_it_is_flying_away_from() {
         game.goodies.place(x + at.0, y + at.1, drift.0, drift.1);
         let mut pilot = Bot::new(1);
         let took = (0..300).find(|_| {
-            game.keys = pilot.think(&game);
-            game.whole_frame_beat();
+            let turn;
+            (game.keys, turn) = pilot.think(&game);
+            game.sim_beat(Game::clip(), turn);
             game.goodies.in_play().count() == 0
         });
         assert!(took.is_some_and(|t| t < 150), "{at:?}: {took:?}");

@@ -227,7 +227,7 @@ fn in_trouble(field: &Field, game: &Game) -> bool {
 /// games from going the same way.
 fn choose(field: &Field, game: &Game, gave_up: Option<Goal>, rand: &mut Rand) -> Option<Goal> {
     let ship = &game.ship;
-    let frame = ship.sprite.cur_frame as i32;
+    let frame = ship.sprite.cur_frame;
     // Short of shields, health or a better gun: rocks are where they are.
     let mut need = 0.0;
     if ship.num_shields < 15 {
@@ -243,7 +243,7 @@ fn choose(field: &Field, game: &Game, gave_up: Option<Goal>, rand: &mut Rand) ->
 
     let mut best: Option<(f32, Goal)> = None;
     for t in &field.targets {
-        let turn = turn_beats(frame, super::heading_of(t.pos)) as f32;
+        let turn = turn_beats(frame, super::heading_of(t.pos));
         let mut trouble = length(t.pos) + turn * 6.0;
         let goal = if t.enemy {
             trouble += t.hp as f32 * 0.05;

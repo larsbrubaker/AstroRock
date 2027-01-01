@@ -18,6 +18,7 @@
 use web_time::Instant;
 
 use crate::assets;
+use crate::attract::Attract;
 use crate::audio::{AudioSink, VoicePlayer};
 use crate::bombers::Bombers;
 use crate::collide::{self, CollideCtx};
@@ -148,6 +149,7 @@ pub struct Game {
     pub(crate) demo_run: Option<crate::demo::DemoRun>,
     /// `LastDemo` — don't repeat the same demo back to back.
     pub(crate) last_demo: usize,
+    pub(crate) attract: Attract,
     /// Beats left of the start screen's fade in after a demo.
     pub(crate) menu_fade: u32,
     /// MSVC `rand()` (never srand'd — seed 1): burns the randomized
@@ -278,6 +280,7 @@ impl Game {
             menu: Menu::new(),
             demo_run: None,
             last_demo: usize::MAX,
+            attract: Attract::default(),
             menu_fade: 0,
             crt_seed: 1,
             settings_store: None,
@@ -436,6 +439,7 @@ impl Game {
                             self.handle_menu_action(action);
                         }
                     }
+                    self.attract_beat();
                 }
                 Screen::Demo => {
                     if !self.demo_run_beat() {

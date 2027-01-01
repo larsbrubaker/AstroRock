@@ -134,12 +134,14 @@ impl Game {
 
     /// Mouse input in 640x480 game-surface coordinates.
     pub fn on_mouse_move(&mut self, x: i32, y: i32) {
+        self.mouse_is_at(x, y);
         if self.state == Screen::Menu {
             self.menu.on_mouse_move(x, y);
         }
     }
 
     pub fn on_mouse_down(&mut self, x: i32, y: i32) {
+        self.somebody_is_here();
         match self.state {
             Screen::Menu => self.menu.on_mouse_down(x, y),
             // `MouseHasChanged()` interrupts a demo.

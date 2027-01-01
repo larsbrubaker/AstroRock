@@ -35,6 +35,9 @@ impl Game {
         if (fresh_fire || fresh_thrust) && !matches!(self.state, Screen::Menu) {
             self.enter_pressed = true;
         }
+        if touch != TouchHeld::default() {
+            self.somebody_is_here();
+        }
         self.touch = touch;
     }
 

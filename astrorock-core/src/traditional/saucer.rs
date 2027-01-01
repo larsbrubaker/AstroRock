@@ -20,6 +20,11 @@ const ONLY_SMALL_FROM: u32 = 40_000;
 const BIG_SPEED: f32 = 2.4;
 const SMALL_SPEED: f32 = 3.2;
 const FIRE_EVERY: u32 = 30;
+/// How large the gloop's art is shown. In 1979 the big saucer was 40 by 24
+/// and the small one half that, with a ship 24 long. A gloop is round: at
+/// this it is a little longer than the ship.
+pub(super) const BIG_SCALE: f64 = 0.7;
+pub(super) const SMALL_SCALE: f64 = BIG_SCALE / 2.0;
 const MAX_SAUCER_SHOTS: usize = 2;
 const SAUCER_SHOT_SPEED: f32 = 9.0;
 

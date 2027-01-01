@@ -90,14 +90,12 @@ impl Game {
         ctx.save();
         // The composed screen under them is as much darker in a fade.
         ctx.set_global_alpha(self.brightness() as f64);
-        if let Some(run) = self.traditional_on_screen() {
+        if self.state == Screen::Menu {
+            self.paint_showcase(ctx, game);
+        } else if let Some(run) = self.traditional_on_screen() {
             run.paint(ctx, game, self.ahead, &self.palette);
         } else {
-            let looks = Looks {
-                red: &self.pictures.red,
-                overlay: &self.transred,
-                recolors: &self.pictures.recolors,
-            };
+            let looks = self.looks();
             // The play field, or what the level's closing iris leaves of it.
             let field = self.world.on_screen_rect;
             let made = &self.pictures.made;
@@ -134,6 +132,25 @@ impl Game {
             }
         }
         ctx.restore();
+    }
+
+    fn looks(&self) -> Looks<'_> {
+        Looks {
+            red: &self.pictures.red,
+            overlay: &self.transred,
+            recolors: &self.pictures.recolors,
+        }
+    }
+
+    /// What turns on the start screen's monitor.
+    fn paint_showcase(&self, ctx: &mut dyn DrawCtx, game: (f64, f64, f64, f64)) {
+        let monitor = &self.menu.showcase;
+        if let Some((subject, seen)) = monitor.turning(self.ahead) {
+            let screen = Rect::new(0, 0, SCREEN_W, SCREEN_H);
+            let (made, palette) = (&monitor.made, &self.menu.palette);
+            ctx.set_global_alpha((self.brightness() * seen) as f64);
+            made.paint(ctx, game, &screen, &[subject], &self.looks(), palette);
+        }
     }
 
     /// The ship as a model where its picture would be, inside `field` of the

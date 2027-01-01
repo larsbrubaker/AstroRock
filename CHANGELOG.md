@@ -13,14 +13,20 @@
   saucer. The shield key is hyperspace. It keeps its own high scores,
   next to the others on the High Scores page, and does not report to a
   hosting page's scoreboard. AstroRock itself plays as before.
-  Its saucers are gloops, and everything that moves is drawn at its exact
+  Its saucers are gloops, the big one about as long as the ship and the
+  small one half that, and everything that moves is drawn at its exact
   position on every frame of the display, not at whole pixels 30 times a
   second.
 - The ship points anywhere, in both games, not only at the 32 angles its
   pictures were drawn at. The nearest picture is turned the rest of the
   way, with its flame and shield. A turn key turns the ship as fast as
   before, for just as long as it is down; the stick points it exactly.
-  Shots and thrust go where it points. Demos still turn by whole pictures.
+  Shots and thrust go where it points. So does the pilot in the demos.
+- Attract mode: left alone for a minute, the start screen plays a demo, and
+  another every 30 seconds after that until someone touches it. The config
+  page turns it off.
+- The start screen's buttons sit lower and closer together, and the ship and
+  the enemies that turn on its monitor turn smoothly.
 - How to play: a button under PRESS ENTER that starts the game and gives
   hints while you play, one at a time, in the look of the game. Each shows
   the keys that do it, lit while they are down, and goes once you have done

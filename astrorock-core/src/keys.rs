@@ -39,6 +39,7 @@ impl Game {
 
     /// Route a key through the bindings table (input.rs).
     pub fn set_key(&mut self, key: &Key, down: bool) -> bool {
+        self.somebody_is_here();
         let code = agg_gui::event::physical_key();
         let code = code.as_deref();
         let binding = self.menu.bindings.lookup_pressed(key, code);

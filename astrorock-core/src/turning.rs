@@ -8,8 +8,9 @@
 //!
 //! A turn key turns the ship at the same rate as before, but for as long as
 //! it is down rather than for whole beats ([`TurnKeys`]), so it stops where
-//! it is let go. Recordings and the computer pilot still turn by whole
-//! pictures: they fly on beats, and the recordings have to replay exactly.
+//! it is let go. The computer pilot does the
+//! same. Only the 1996 recordings still turn by whole pictures: they have
+//! to replay exactly.
 
 use crate::heartbeat::BEATS_PER_SECOND;
 use crate::sprite::Sprite;

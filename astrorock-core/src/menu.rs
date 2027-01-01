@@ -22,7 +22,8 @@ use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::input::{Binding, Bindings};
 use crate::menu_buttons::{
-    all_buttons, really_quit_plate, Button, ButtonId, GRAPHICS_ARROWS, GRAPHICS_TOP,
+    all_buttons, really_quit_plate, Button, ButtonId, ATTRACT_TOP, CHOICE_ARROWS, CHOICE_NAMES,
+    GRAPHICS_TOP, START_LEVEL_TOP,
 };
 use crate::menu_pages::ScoreTable;
 use crate::palette::{FadeBlits, Palette};
@@ -100,6 +101,8 @@ pub struct Menu {
     pub music_volume: f32,
     /// HD or Legacy, the config page's second row.
     pub graphics: Graphics,
+    /// Demos start by themselves (attract.rs).
+    pub attract: bool,
     /// Slider art + drag state (menu_config.rs).
     pub(crate) grove: Frame,
     pub(crate) drag_tab: Frame,
@@ -145,6 +148,7 @@ impl Menu {
             master_volume: 1.0,
             music_volume: 1.0,
             graphics: Graphics::default(),
+            attract: true,
             grove: assets::frame_from_indexed_png(assets::GROVE_PNG),
             drag_tab: assets::frame_from_indexed_png(assets::DRAG_PNG),
             dragging: None,
@@ -370,6 +374,11 @@ impl Menu {
                 self.settings_dirty = true;
                 None
             }
+            ButtonId::AttractLeft | ButtonId::AttractRight => {
+                self.attract = !self.attract;
+                self.settings_dirty = true;
+                None
+            }
             ButtonId::CfgKeys => {
                 self.page = Page::ConfigKeys;
                 None
@@ -464,31 +473,26 @@ impl Menu {
             Page::NewHighScore => self.draw_new_high_score(screen),
             Page::NetSoon => self.draw_net_soon(screen),
             Page::Config => {
-                // "Start Level   %d" at (STARTLEVELLEFT, START_LEVEL_TOP).
-                let text = format!("Start Level   {}", self.start_level);
-                self.font.print(
-                    screen,
-                    230,
-                    254,
-                    &text,
-                    Justify::Left,
-                    BlitMode::Transparent0,
-                );
-                // The choice stands between its arrows, which are 16 wide.
-                let between = (GRAPHICS_ARROWS.0 + 16 + GRAPHICS_ARROWS.1) / 2;
+                let level = self.start_level.to_string();
+                // The choices stand between their arrows, which are 16 wide.
+                let between = (CHOICE_ARROWS.0 + 16 + CHOICE_ARROWS.1) / 2;
+                let attract = if self.attract { "On" } else { "Off" };
                 let words = [
-                    ("Graphics", 230, Justify::Left),
-                    (self.graphics.label(), between, Justify::Center),
-                ];
-                for (text, x, justify) in words {
-                    self.font.print(
-                        screen,
-                        x,
+                    ("Start Level", CHOICE_NAMES, START_LEVEL_TOP, Justify::Left),
+                    (&level, between, START_LEVEL_TOP, Justify::Center),
+                    ("Graphics", CHOICE_NAMES, GRAPHICS_TOP, Justify::Left),
+                    (
+                        self.graphics.label(),
+                        between,
                         GRAPHICS_TOP,
-                        text,
-                        justify,
-                        BlitMode::Transparent0,
-                    );
+                        Justify::Center,
+                    ),
+                    ("Attract Mode", CHOICE_NAMES, ATTRACT_TOP, Justify::Left),
+                    (attract, between, ATTRACT_TOP, Justify::Center),
+                ];
+                for (text, x, y, justify) in words {
+                    self.font
+                        .print(screen, x, y, text, justify, BlitMode::Transparent0);
                 }
             }
             Page::Credits => {
@@ -556,16 +560,31 @@ mod tests {
     fn click_fires_on_release_over_the_same_button() {
         let mut menu = Menu::new();
         let mut ev = Events::new();
-        // Start Game button lives at (136, 232).
-        menu.on_mouse_down(150, 240);
+        // Start Game button lives at (136, 244).
+        menu.on_mouse_down(150, 250);
         assert!(menu.pressed.is_some());
         // Release elsewhere: no action (ButtonCheck semantics).
         assert_eq!(menu.on_mouse_up(10, 10, &mut ev), None);
 
-        menu.on_mouse_down(150, 240);
-        let action = menu.on_mouse_up(151, 241, &mut ev);
+        menu.on_mouse_down(150, 250);
+        let action = menu.on_mouse_up(151, 251, &mut ev);
         assert_eq!(action, Some(MenuAction::StartGame { level: 0 }));
         assert!(ev.drain().next().is_some(), "click sound queued");
+    }
+
+    #[test]
+    fn the_config_page_turns_attract_mode_off_and_on() {
+        let mut menu = Menu::new();
+        let mut ev = Events::new();
+        menu.page = Page::Config;
+        assert!(menu.attract);
+        for (x, want) in [(435, false), (355, true)] {
+            menu.settings_dirty = false;
+            menu.on_mouse_down(x, ATTRACT_TOP + 5);
+            assert_eq!(menu.on_mouse_up(x, ATTRACT_TOP + 5, &mut ev), None);
+            assert_eq!(menu.attract, want);
+            assert!(menu.settings_dirty);
+        }
     }
 
     #[test]
@@ -582,8 +601,8 @@ mod tests {
             assert!(menu.settings_dirty, "it is kept");
         }
         // The buttons under it moved down and still do what they did.
-        menu.on_mouse_down(260, 300);
-        menu.on_mouse_up(260, 300, &mut ev);
+        menu.on_mouse_down(260, 310);
+        menu.on_mouse_up(260, 310, &mut ev);
         assert_eq!(menu.page, Page::ConfigKeys);
     }
 
@@ -610,9 +629,9 @@ mod tests {
     fn traditional_has_its_own_button_beside_start_game() {
         let mut menu = Menu::new();
         let mut ev = Events::new();
-        menu.on_mouse_down(350, 240);
+        menu.on_mouse_down(350, 250);
         assert_eq!(
-            menu.on_mouse_up(350, 240, &mut ev),
+            menu.on_mouse_up(350, 250, &mut ev),
             Some(MenuAction::StartTraditional)
         );
         // Its label is really there, in both states.
@@ -633,16 +652,16 @@ mod tests {
         menu.page = Page::Config;
         menu.pressed = None;
 
-        // LevelUp at (400, 254).
-        menu.on_mouse_down(402, 258);
-        menu.on_mouse_up(402, 258, &mut ev);
+        // LevelUp at (424, 244).
+        menu.on_mouse_down(430, 252);
+        menu.on_mouse_up(430, 252, &mut ev);
         assert_eq!(menu.start_level, 1);
-        // LevelDown at (350, 254).
-        menu.on_mouse_down(352, 258);
-        menu.on_mouse_up(352, 258, &mut ev);
+        // LevelDown at (344, 244).
+        menu.on_mouse_down(350, 252);
+        menu.on_mouse_up(350, 252, &mut ev);
         assert_eq!(menu.start_level, 0);
-        menu.on_mouse_down(352, 258);
-        menu.on_mouse_up(352, 258, &mut ev);
+        menu.on_mouse_down(350, 252);
+        menu.on_mouse_up(350, 252, &mut ev);
         assert_eq!(menu.start_level, 0, "clamped at zero");
     }
 

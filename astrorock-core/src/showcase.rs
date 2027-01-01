@@ -5,6 +5,9 @@
 //! enemies, a rock, and the eight goodies — switches every
 //! `SWITCHBADGUYPAUSE` beats behind nine frames of TV static and
 //! fades in through the `FadeBlit` tables.
+//!
+//! What turns like the ship is left to the window to draw, at every angle
+//! between its pictures ([`Showcase::turning`]; modern).
 
 use std::rc::Rc;
 
@@ -14,6 +17,8 @@ use crate::frame::{BlitMode, Frame};
 use crate::palette::{FadeBlits, NUM_FADES};
 use crate::rand::Rand;
 use crate::sequence::{self, FrameSequence};
+use crate::smooth::{Look, Pictures, Placed};
+use crate::turning;
 
 /// `#define SWITCHBADGUYPAUSE 150`
 pub(crate) const SWITCH_PAUSE: i32 = 150;
@@ -24,6 +29,8 @@ const BADGUY_X: i32 = 320;
 const BADGUY_Y: i32 = 150;
 /// Spikeballs are showcase type 2 (they get the roll-walk dance).
 const TYPE_SPIKEBALL: usize = 2;
+/// The ship, bomber, hunter-killer and kamikaze: 32 pictures of one turn.
+const TYPES_TURNING: [usize; 4] = [0, 3, 4, 5];
 
 pub(crate) struct Showcase {
     seqs: Vec<Rc<FrameSequence>>,
@@ -33,6 +40,8 @@ pub(crate) struct Showcase {
     cur_frame: f32,
     spike_dir: f32,
     pub(crate) cur_fade: usize,
+    /// Copies of `seqs`, in the start screen's own colors.
+    pub(crate) made: Pictures,
 }
 
 impl Showcase {
@@ -68,6 +77,7 @@ impl Showcase {
             cur_frame: 0.0,
             spike_dir: 1.0,
             cur_fade: 0,
+            made: Pictures::default(),
         }
     }
 
@@ -137,8 +147,27 @@ impl Showcase {
         self.pause += 1;
     }
 
-    /// `DrawBadGuyScreen`.
+    /// The subject as a picture for the window and how much of it has faded
+    /// in, if it is one that turns and the static has cleared. `ahead` (0 to
+    /// 1) is how far into the beat on screen it is.
+    pub(crate) fn turning(&self, ahead: f32) -> Option<(Placed<'_>, f32)> {
+        if !TYPES_TURNING.contains(&self.cur) || self.pause < NUM_STATIC_UPDATES {
+            return None;
+        }
+        // It turns one picture a beat.
+        let heading = turning::wrap(self.cur_frame - (1.0 - ahead));
+        let (frame, turn) = turning::nearest(heading);
+        let art = &self.seqs[self.cur].frames[frame];
+        let placed = Placed::at(art, Look::Plain, 1.0, BADGUY_X as f64, BADGUY_Y as f64);
+        let seen = 1.0 - self.cur_fade as f32 / (NUM_FADES - 1) as f32;
+        Some((placed.turned(turn), seen))
+    }
+
+    /// `DrawBadGuyScreen`, less what [`Self::turning`] gives the window.
     pub(crate) fn draw(&self, screen: &mut Frame, fades: &FadeBlits) {
+        if self.turning(1.0).is_some() {
+            return;
+        }
         let seq = &self.seqs[self.cur];
         let index = (self.cur_frame as u32 % seq.num_frames) as usize;
         let art = &seq.frames[index];
@@ -154,6 +183,47 @@ impl Showcase {
         if self.pause < NUM_STATIC_UPDATES {
             let st = &self.statics[(self.pause % 3) as usize];
             screen.blit(st, &st.bounds(), 225, 118, BlitMode::Transparent0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_turns_is_drawn_between_its_pictures() {
+        let mut monitor = Showcase::new();
+        let (mut rand, mut events) = (Rand::new(), Events::new());
+        for subject in 0..monitor.seqs.len() {
+            monitor.switch_to(subject);
+            // Nothing of it before the static clears.
+            assert!(monitor.turning(0.5).is_none());
+            for _ in 0..NUM_STATIC_UPDATES + NUM_FADES as i32 + 2 {
+                monitor.update(&mut rand, &mut events, false);
+            }
+            let turns = TYPES_TURNING.contains(&subject);
+            assert_eq!(monitor.turning(0.5).is_some(), turns);
+            if turns {
+                assert_eq!(monitor.seqs[subject].frames.len(), 32);
+                let (now, seen) = monitor.turning(0.25).expect("turning");
+                assert_eq!((now.turn, seen), (2.8125, 1.0));
+                assert_eq!(monitor.turning(1.0).expect("turning").0.turn, 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn one_beat_ends_where_the_next_begins() {
+        let mut monitor = Showcase::new();
+        let (mut rand, mut events) = (Rand::new(), Events::new());
+        monitor.switch_to(TYPES_TURNING[2]);
+        for _ in 0..80 {
+            monitor.update(&mut rand, &mut events, false);
+            let end = monitor.turning(1.0).map(|(p, _)| p.art as *const Frame);
+            monitor.update(&mut rand, &mut events, false);
+            let begin = monitor.turning(0.0).map(|(p, _)| p.art as *const Frame);
+            assert!(end.is_none() || end == begin);
         }
     }
 }
