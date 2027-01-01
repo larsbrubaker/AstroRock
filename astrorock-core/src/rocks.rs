@@ -106,6 +106,12 @@ impl Rocks {
         rocks
     }
 
+    /// The first rock of a size, for the drawing's tests.
+    #[cfg(test)]
+    pub(crate) fn one_mut(&mut self, size: usize) -> &mut Sprite {
+        &mut [&mut self.big, &mut self.med, &mut self.lit][size][0]
+    }
+
     /// `RocksInit` — parse the config, build the pools.
     pub fn new() -> Self {
         let mut level_num_rocks = [0u32; MAX_LEVELS];
@@ -231,6 +237,13 @@ impl Rocks {
         }
         sum += (self.num_big + self.num_med + self.num_lit) as f32;
         sum
+    }
+
+    /// The rocks there are, in the order they are drawn in, each with its
+    /// size: 0 is big.
+    pub(crate) fn shown(&self) -> impl Iterator<Item = (usize, &Sprite)> {
+        let pools = [&self.big, &self.med, &self.lit].into_iter().enumerate();
+        pools.flat_map(|(size, pool)| pool.iter().filter(|s| s.visible).map(move |s| (size, s)))
     }
 
     /// Iterate rocks for radar plotting: (sprite, radar color).

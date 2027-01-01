@@ -7,6 +7,11 @@
 //! of the light through ([`IN_FRONT`]), so that a rock can be seen coming
 //! through a blast. The ship is over it all. They stay on whole pixels, as the world around them
 //! does. The plates that cover the play field come after them.
+//!
+//! In HD the rocks are models among them (hd_rocks.rs), between what the
+//! composed screen has under them and what it has over them. Models cannot
+//! be let through to, so there the part of the light that shows in front is
+//! added after them instead.
 
 use std::cell::OnceCell;
 use std::rc::Rc;
@@ -17,6 +22,7 @@ use agg_gui::draw_ctx::DrawCtx;
 use crate::assets;
 use crate::frame::Frame;
 use crate::game::{Game, Screen, SCREEN_H, SCREEN_W};
+use crate::hd_rocks::{HdRocks, Rock};
 use crate::hd_ship::HdShip;
 use crate::rect::Rect;
 use crate::sequence::{self, FrameSequence};
@@ -52,6 +58,7 @@ pub(crate) struct PlayPictures {
     made: Pictures,
     /// Read the first time it is shown: not everyone turns HD on.
     hd_ship: OnceCell<HdShip>,
+    hd_rocks: OnceCell<HdRocks>,
 }
 
 impl PlayPictures {
@@ -79,6 +86,7 @@ impl PlayPictures {
             .map(assets::remap_table),
             made: Pictures::default(),
             hd_ship: OnceCell::new(),
+            hd_rocks: OnceCell::new(),
         }
     }
 }
@@ -93,7 +101,8 @@ impl Game {
         if self.state == Screen::Menu {
             self.paint_showcase(ctx, game);
         } else if let Some(run) = self.traditional_on_screen() {
-            run.paint(ctx, game, self.ahead, &self.palette);
+            let rocks = self.hd_rocks().map(|rocks| (rocks, self.brightness()));
+            run.paint(ctx, game, self.ahead, &self.palette, rocks);
         } else {
             let looks = self.looks();
             // The play field, or what the level's closing iris leaves of it.
@@ -103,13 +112,31 @@ impl Game {
                 made.paint(ctx, game, &field, placed, &looks, &self.palette);
             };
             let (enemies, light) = (self.enemies(), self.light());
-            paint(ctx, &enemies);
-            if !light.is_empty() {
-                paint(ctx, &light);
-                self.paint_over(ctx, game, &self.space, IN_FRONT);
-                ctx.set_global_alpha((self.brightness() * IN_FRONT) as f64);
+            if let Some(rocks) = self.hd_rocks().filter(|_| self.flying().1) {
+                let glow = |ctx: &mut dyn DrawCtx, part: f32| {
+                    ctx.set_global_alpha((self.brightness() * part) as f64);
+                    paint(ctx, &light);
+                    ctx.set_global_alpha(self.brightness() as f64);
+                };
+                if !light.is_empty() {
+                    glow(ctx, IN_FRONT);
+                    self.paint_over(ctx, game, &self.space, 1.0);
+                }
+                if !rocks.paint(ctx, game, &field, self.rocks_shown(), self.brightness()) {
+                    paint(ctx, &self.rock_pictures());
+                }
+                self.paint_over(ctx, game, &self.under_rocks, 1.0);
                 paint(ctx, &enemies);
-                ctx.set_global_alpha(self.brightness() as f64);
+                glow(ctx, 1.0 - IN_FRONT);
+            } else {
+                paint(ctx, &enemies);
+                if !light.is_empty() {
+                    paint(ctx, &light);
+                    self.paint_over(ctx, game, &self.space, IN_FRONT);
+                    ctx.set_global_alpha((self.brightness() * IN_FRONT) as f64);
+                    paint(ctx, &enemies);
+                    ctx.set_global_alpha(self.brightness() as f64);
+                }
             }
             if enemies.iter().any(|p| p.top < SCORE_BOTTOM as f64) {
                 self.paint_over(ctx, game, &self.under_score, 1.0);
@@ -132,6 +159,33 @@ impl Game {
             }
         }
         ctx.restore();
+    }
+
+    /// The models of the rocks, if that is how they are drawn.
+    fn hd_rocks(&self) -> Option<&HdRocks> {
+        let hd = self.menu.graphics == Graphics::Hd;
+        hd.then(|| self.pictures.hd_rocks.get_or_init(HdRocks::new))
+    }
+
+    fn rocks_shown(&self) -> impl Iterator<Item = Rock> + '_ {
+        self.rocks.shown().map(|(size, s)| {
+            let (x, y) = self.world.map_to_screen(s.x_pos as i32, s.y_pos as i32);
+            let frame = s.cur_frame + s.frame_advance * self.ahead;
+            Rock {
+                size,
+                x: x as f32,
+                y: y as f32,
+                frame,
+            }
+        })
+    }
+
+    /// The same rocks as the pictures they have, for a window without a GPU.
+    fn rock_pictures(&self) -> Vec<Placed<'_>> {
+        let rocks = self.rocks.shown();
+        rocks
+            .map(|(_, s)| self.place(s, s.current_art(), Look::Plain))
+            .collect()
     }
 
     fn looks(&self) -> Looks<'_> {
@@ -195,16 +249,20 @@ impl Game {
         // are darker already.
         let palette = self.current_palette().dimmed(self.brightness());
         let field = self.world.on_screen_rect;
-        let mut pixels = vec![0; before.len() * 4];
+        let (mut pixels, mut any) = (vec![0; before.len() * 4], false);
         let seen = self.screen().bits.iter().zip(before);
         for (i, (&index, &before)) in seen.enumerate() {
             let (x, y) = (i as i32 % SCREEN_W, i as i32 / SCREEN_W);
             let inside =
                 (field.left..field.right).contains(&x) && (field.top..field.bottom).contains(&y);
             if inside && index != before {
+                any = true;
                 let (r, g, b) = palette.color(index);
                 pixels[i * 4..][..4].copy_from_slice(&[r, g, b, (alpha * 255.0) as u8]);
             }
+        }
+        if !any {
+            return;
         }
         ctx.save();
         ctx.set_global_alpha(1.0);
@@ -487,6 +545,64 @@ mod tests {
         a: 1.0,
     };
 
+    /// The composed screen with the pictures over it, as RGBA, y up.
+    fn whole(g: &Game) -> Vec<u8> {
+        let mut fb = Framebuffer::new(SCREEN_W as u32, SCREEN_H as u32);
+        let mut ctx = GfxCtx::new(&mut fb);
+        ctx.clear(BLACK);
+        let mut rgba = Vec::new();
+        g.palette.frame_to_rgba(g.screen(), &mut rgba);
+        let (wide, high) = (SCREEN_W as u32, SCREEN_H as u32);
+        let (w, h) = (wide as f64, high as f64);
+        ctx.draw_image_rgba_arc(&Arc::new(rgba), wide, high, 0.0, 0.0, w, h);
+        g.paint_pictures(&mut ctx, (0.0, 0.0, w, h));
+        drop(ctx);
+        fb.pixels().to_vec()
+    }
+
+    /// Without a GPU the window paints the rocks' own pictures, so all the
+    /// layers have to come out as they do in Legacy.
+    #[test]
+    fn hd_puts_the_rocks_between_what_is_under_and_over_them() {
+        let mut g = hunted(20.0, 0.0);
+        let (x, y) = (g.ship.sprite.x_pos, g.ship.sprite.y_pos);
+        for (size, dx) in [(0, 0.0), (1, 25.0), (2, -20.0)] {
+            let rock = g.rocks.one_mut(size);
+            (rock.visible, rock.cur_frame) = (true, 7.0);
+            (rock.x_pos, rock.y_pos) = (x + dx, y);
+        }
+        let ball = &mut g.spikeballs.pool_mut()[0];
+        ball.visible = true;
+        (ball.x_pos, ball.y_pos) = (x, y);
+        let both = |g: &mut Game| {
+            [Graphics::Legacy, Graphics::Hd].map(|graphics| {
+                g.menu.graphics = graphics;
+                g.compose();
+                whole(g)
+            })
+        };
+        let [legacy, hd] = both(&mut g);
+        assert!(legacy == hd, "the rocks are out of order");
+
+        // A blast behind them shows through as much, give or take rounding,
+        // but where it is brighter than the screen can be Legacy cuts it
+        // before the rock dims it and HD does not.
+        g.hks.pool_mut()[0].visible = false;
+        let [dark, _] = both(&mut g);
+        g.explosions
+            .play_explo(x as i32, y as i32, &g.world, &mut g.events);
+        let [legacy, hd] = both(&mut g);
+        let mut lit = 0;
+        for ((&dark, &legacy), &hd) in dark.iter().zip(&legacy).zip(&hd) {
+            let [dark, legacy, hd] = [dark, legacy, hd].map(|c| c as f32);
+            let whole_light = dark + (hd - dark) / (1.0 - IN_FRONT);
+            let cut = hd > legacy && whole_light > 245.0;
+            assert!(cut || (hd - legacy).abs() <= 3.0, "{legacy} is {hd}");
+            lit += (hd > dark + 3.0) as u32;
+        }
+        assert!(lit > 100, "only {lit} lit");
+    }
+
     #[test]
     fn an_enemy_turns_between_its_pictures_in_its_own_colors() {
         let mut g = hunted(0.0, 0.0);
@@ -510,27 +626,7 @@ mod tests {
         let plain = hunted(900.0, 400.0);
         // Over the score's first digits, at the top left.
         let over = hunted(-270.0, -165.0);
-        let screen = |g: &Game| {
-            let mut fb = Framebuffer::new(SCREEN_W as u32, SCREEN_H as u32);
-            let mut ctx = GfxCtx::new(&mut fb);
-            ctx.clear(BLACK);
-            let mut rgba = Vec::new();
-            g.palette.frame_to_rgba(g.screen(), &mut rgba);
-            let (w, h) = (SCREEN_W as f64, SCREEN_H as f64);
-            ctx.draw_image_rgba_arc(
-                &Arc::new(rgba),
-                SCREEN_W as u32,
-                SCREEN_H as u32,
-                0.0,
-                0.0,
-                w,
-                h,
-            );
-            g.paint_pictures(&mut ctx, (0.0, 0.0, w, h));
-            drop(ctx);
-            fb.pixels().to_vec()
-        };
-        let (without, with) = (screen(&plain), screen(&over));
+        let (without, with) = (whole(&plain), whole(&over));
         assert!(without != with, "the enemy is there");
         let mut digits = 0;
         for y in 0..SCORE_BOTTOM {

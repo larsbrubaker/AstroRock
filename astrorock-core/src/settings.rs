@@ -24,7 +24,7 @@ pub enum Graphics {
     #[default]
     Legacy,
     /// 3D models at the window's resolution, for what has one so far: the
-    /// player's ship (hd_ship.rs).
+    /// player's ship (hd_ship.rs) and the asteroids (hd_rocks.rs).
     Hd,
 }
 

@@ -105,7 +105,8 @@ work exactly as in 1997.
 
 The config page's Graphics row picks how objects are drawn, never how they
 play. Legacy is the 1997 pictures; HD draws a 3D model at the window's
-resolution for what has one (so far the player's ship, `hd_ship.rs`), through
+resolution for what has one (so far the player's ship, `hd_ship.rs`, and the
+asteroids, `hd_rocks.rs`; Traditional draws only the asteroids so), through
 `gfg-scene` from the sibling checkout `../GFG-Engine/` (CI clones it).
 Positions, headings and collisions are the 2D game's in both.
 
@@ -115,6 +116,13 @@ A model is built by a Blender script from sizes fitted to the 1997 pictures
 `assets/models/ship.glb`, and
 `cargo run -p astrorock-core --example ship_sheet -- OUT_DIR` compares the
 result with all 32 pictures, drawn by the game's own renderer.
+
+The asteroids' shapes come out of the pictures themselves:
+`rocks/fit_rocks.py` (numpy, scipy, pillow) writes them to `rocks/*.npz` and
+their motion to `assets/models/rocks.json`, `rocks/build_rocks.py` (Blender)
+sculpts what is finer than a 1997 pixel and writes `assets/models/ast*.glb`,
+and `--example rock_sheet` compares. Like the ship they are drawn by the
+window, between what `compose` has under and over them (play_pictures.rs).
 
 ## Assets
 

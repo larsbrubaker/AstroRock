@@ -94,6 +94,9 @@ pub struct Game {
     /// The top of the play field without the score, while there are enemies
     /// that could be under it.
     pub(crate) under_score: Vec<u8>,
+    /// The play field up to where the rocks go, when the window draws those
+    /// (HD), to put what the screen has on top of them there again.
+    pub(crate) under_rocks: Vec<u8>,
     pub(crate) rocks: Rocks,
     pub(crate) gloops: Gloops,
     pub(crate) hks: Hks,
@@ -265,6 +268,7 @@ impl Game {
             pictures: PlayPictures::new(),
             space: Vec::new(),
             under_score: Vec::new(),
+            under_rocks: Vec::new(),
             radar: Radar::new(),
             statbar,
             stats: LevelStats::new(),

@@ -33,6 +33,7 @@ pub mod game;
 mod game_audio;
 pub mod gloops;
 pub mod goodies;
+pub mod hd_rocks;
 pub mod hd_ship;
 pub mod heartbeat;
 #[cfg(test)]

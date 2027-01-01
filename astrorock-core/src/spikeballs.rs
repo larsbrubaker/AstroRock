@@ -438,6 +438,11 @@ impl SpikeBalls {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn pool_mut(&mut self) -> &mut [Sprite] {
+        &mut self.pool
+    }
+
     pub fn pool(&self) -> &[Sprite] {
         &self.pool
     }

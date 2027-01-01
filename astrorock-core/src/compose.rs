@@ -4,12 +4,14 @@
 //! update half): each frame erases the play field, draws the world
 //! through the wrapping camera, then adds the per-state layer — stat
 //! bar and radar, the intermission iris box, or the sliding bonus tally.
+//! In HD the window draws the rocks too.
 //! The ship, the enemies that turn, the explosions and the press-enter/game-over plates go over
 //! it in the window (play_pictures.rs).
 
 use crate::game::{Game, Screen, SCREEN_W};
 use crate::play_pictures::SCORE_BOTTOM;
 use crate::radar;
+use crate::settings::Graphics;
 use crate::traditional::Traditional;
 
 impl Game {
@@ -81,7 +83,12 @@ impl Game {
                 self.space.extend_from_slice(&self.screen.bits);
             }
             self.goodies.draw(&self.world, &mut self.screen);
-            self.rocks.draw(&self.world, &mut self.screen);
+            self.under_rocks.clear();
+            if self.menu.graphics == Graphics::Hd {
+                self.under_rocks.extend_from_slice(&self.screen.bits);
+            } else {
+                self.rocks.draw(&self.world, &mut self.screen);
+            }
             self.gloops
                 .draw(&self.world, &mut self.screen, &mut self.local_rand);
             self.hks
