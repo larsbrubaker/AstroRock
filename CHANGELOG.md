@@ -39,6 +39,13 @@
 - Explosions are light, in both games. They add up where they meet, and
   they are behind the rocks, the enemies and the shots, so nothing you have
   to dodge is hidden by one.
+- The ship's hull is around the picture: the start screen's riveted metal on
+  both sides, with the picture in the middle, and round metal buttons that
+  light up red when they are on or held. Narrow windows have it below.
+- On a phone no button covers the picture any more. The thumb buttons are
+  staggered on the metal beside it, and a press next to one still counts.
+  Music, sound and full screen are behind the gear with the button sizes,
+  and the game waits while that is open.
 - Built on agg-gui 0.11.
 - A key no longer stays down by itself, and turning no longer stops by
   itself while shooting. The game goes by the physical key and not by what

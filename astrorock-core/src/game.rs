@@ -181,8 +181,10 @@ pub struct Game {
     /// otherwise re-enter instantly, straight into whatever killed
     /// them. Level-start spawns are NOT delayed.
     pub(crate) respawn_delay: i32,
-    /// Touch-plate size preset (the gear dropdown; persisted).
+    /// Touch-plate size preset (the gear's panel; persisted).
     pub touch_size: crate::chrome::TouchSize,
+    /// The phone's settings are open over the game, which waits.
+    pub(crate) held_still: bool,
 }
 
 /// One second at 30 Hz — the post-death respawn lockout.
@@ -298,10 +300,11 @@ impl Game {
             tilt_target: None,
             respawn_delay: 0,
             touch_size: crate::chrome::TouchSize::default(),
+            held_still: false,
         }
     }
 
-    /// The gear dropdown picked a plate size — apply and persist.
+    /// The gear's panel picked a plate size — apply and persist.
     pub fn set_touch_size(&mut self, size: crate::chrome::TouchSize) {
         if size != self.touch_size {
             self.touch_size = size;
@@ -410,7 +413,11 @@ impl Game {
         self.held.release_silent(now_ms);
         self.keys_from_player();
         let beats = self.heartbeat.read_and_clear(now_ms);
-        self.ahead = self.heartbeat.into_beat(now_ms);
+        self.ahead = if self.waiting() {
+            0.0
+        } else {
+            self.heartbeat.into_beat(now_ms)
+        };
         for _ in 0..beats {
             // Top of the original per-update loop: `PausePlayerUpdate`
             // and the `ResetMusicFrequencyDelay` clock tick per BEAT.
@@ -451,8 +458,9 @@ impl Game {
                         self.demo_finished();
                     }
                 }
-                // The keys being chosen are not flying the ship yet.
-                Screen::Playing if self.asking_for_a_key() => {
+                // The keys being chosen are not flying the ship yet, and
+                // nothing moves behind the phone's settings.
+                Screen::Playing | Screen::Traditional if self.waiting() => {
                     self.turn_keys.clear();
                     self.taps.clear();
                 }
@@ -495,6 +503,11 @@ impl Game {
             self.save_settings();
         }
         self.pump_audio();
+    }
+
+    /// The game stands still behind a question or the phone's settings.
+    fn waiting(&self) -> bool {
+        self.held_still || self.asking_for_a_key()
     }
 
     /// [`Self::sim_beat`] with the player at the keys.

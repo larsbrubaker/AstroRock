@@ -14,7 +14,7 @@ use agg_gui::text::Font;
 use agg_gui::widget::Widget;
 
 use crate::audio::AudioSink;
-use crate::chrome;
+use crate::chrome::{self, Thumb};
 use crate::game::{Game, SCREEN_H, SCREEN_W};
 
 /// Font Awesome, for the chrome-button icons.
@@ -28,7 +28,7 @@ pub struct TitleScreen {
     children: Vec<Box<dyn Widget>>,
     pub(crate) game: Game,
     rgba: Vec<u8>,
-    icons: Arc<Font>,
+    hull: chrome::Hull,
     /// Chrome button hit rects in widget coords — recomputed each
     /// paint, checked on MouseDown.
     music_btn: GuiRect,
@@ -37,17 +37,15 @@ pub struct TitleScreen {
     /// Where the game surface landed last paint (widget coords) —
     /// translates mouse events into 640x480 game coordinates.
     game_rect: (f64, f64, f64, f64),
-    /// Text font for the size dropdown's labels.
-    text_font: Arc<Font>,
-    /// Mobile virtual-gamepad rects from the last paint — polled
-    /// against the active fingers each frame.
-    touch_layout: Option<chrome::TouchLayout>,
+    /// The phone controls from the last paint — polled against the
+    /// active fingers each frame.
+    touch_layout: Option<chrome::TouchRects>,
     /// Gamepad buttons last frame — Start/Select fire on the edge.
     prev_pad_buttons: u32,
     /// Touch holds last frame — edges drive the arcade name entry.
     prev_touch: crate::touch_input::TouchHeld,
-    /// The gear's S/M/L/XL dropdown is open.
-    size_menu_open: bool,
+    /// The gear's panel is open: sound, full screen, button size.
+    panel_open: bool,
 }
 
 impl TitleScreen {
@@ -77,16 +75,18 @@ impl TitleScreen {
             children: Vec::new(),
             game,
             rgba: Vec::new(),
-            icons: Arc::new(Font::from_slice(ICON_FONT_BYTES).expect("fa.ttf parses")),
+            hull: chrome::Hull::new(
+                Arc::new(Font::from_slice(ICON_FONT_BYTES).expect("fa.ttf parses")),
+                crate::load_default_font(),
+            ),
             music_btn: GuiRect::default(),
             sfx_btn: GuiRect::default(),
             fullscreen_btn: GuiRect::default(),
             game_rect: (0.0, 0.0, 1.0, 1.0),
-            text_font: crate::load_default_font(),
             touch_layout: None,
             prev_pad_buttons: 0,
             prev_touch: crate::touch_input::TouchHeld::default(),
-            size_menu_open: false,
+            panel_open: false,
         }
     }
 
@@ -207,16 +207,21 @@ impl Widget for TitleScreen {
         let touch_mode = agg_gui::input_profile::is_mobile_touch();
         let touch_ui = if touch_mode {
             let fingers = agg_gui::touch_points::active();
-            let over = |r: &GuiRect| fingers.iter().any(|p| chrome::hit(r, p.pos.x, p.pos.y));
             let held = match &self.touch_layout {
-                Some(t) => crate::touch_input::TouchHeld {
-                    left: over(&t.left_btn),
-                    right: over(&t.right_btn),
-                    fire: over(&t.fire_btn) || pad_fire,
-                    thrust: over(&t.thrust_btn) || pad_thrust,
-                    shield: over(&t.shield_btn) || pad_shield,
-                    bomb: pad_bomb,
-                },
+                Some(t) => {
+                    let over = |thumb| {
+                        let at = |p: &agg_gui::geometry::Point| t.thumb_at(p.x, p.y);
+                        fingers.iter().any(|f| at(&f.pos) == Some(thumb))
+                    };
+                    crate::touch_input::TouchHeld {
+                        left: over(Thumb::Left),
+                        right: over(Thumb::Right),
+                        fire: over(Thumb::Fire) || pad_fire,
+                        thrust: over(Thumb::Thrust) || pad_thrust,
+                        shield: over(Thumb::Shield) || pad_shield,
+                        bomb: pad_bomb,
+                    }
+                }
                 None => crate::touch_input::TouchHeld::default(),
             };
             // Fresh press EDGES drive the arcade name entry.
@@ -229,13 +234,9 @@ impl Widget for TitleScreen {
             self.prev_touch = held;
             self.game.set_touch(held);
             Some(chrome::TouchUi {
-                left: held.left,
-                right: held.right,
-                fire: held.fire,
-                thrust: held.thrust,
-                shield: held.shield,
+                held,
                 size: self.game.touch_size,
-                size_menu: self.size_menu_open,
+                panel_open: self.panel_open,
             })
         } else {
             // Desktop: no touch chrome, but a connected pad still
@@ -251,6 +252,8 @@ impl Widget for TitleScreen {
             None
         };
 
+        self.panel_open &= touch_mode;
+        self.game.held_still = self.panel_open;
         self.game.advance(self.game.now_ms());
         self.game.compose();
         // Keep the loop animating — content changes every frame, so the
@@ -267,18 +270,12 @@ impl Widget for TitleScreen {
             palette.frame_to_rgba(self.game.screen(), &mut self.rgba);
         }
 
-        // Window chrome (chrome.rs): backdrop, rail/bar, buttons, and
-        // the frame; it returns where the game surface goes.
+        // The hull and its buttons (chrome/); it returns where the game
+        // surface goes.
         let (w, h) = (self.bounds.width, self.bounds.height);
-        let layout = chrome::paint(
-            ctx,
-            w,
-            h,
-            self.game.music_on,
-            self.game.sfx_on,
-            touch_ui,
-            &self.icons,
-        );
+        let layout = self
+            .hull
+            .paint(ctx, w, h, self.game.music_on, self.game.sfx_on, touch_ui);
         self.music_btn = layout.music_btn;
         self.sfx_btn = layout.sfx_btn;
         self.fullscreen_btn = layout.fullscreen_btn;
@@ -305,19 +302,10 @@ impl Widget for TitleScreen {
 
         self.game.paint_pictures(ctx, layout.game);
 
-        // Touch controls draw LAST — the translucent plates sit on
-        // top of the playfield they may overlap.
-        if let Some(ui) = touch_ui {
-            chrome::paint_touch_overlay(
-                ctx,
-                w,
-                h,
-                self.game.music_on,
-                self.game.sfx_on,
-                ui,
-                &self.icons,
-                &self.text_font,
-            );
+        if let Some(r) = self.touch_layout.as_ref().filter(|_| self.panel_open) {
+            let (music, sfx) = (self.game.music_on, self.game.sfx_on);
+            self.hull
+                .paint_panel(ctx, r, music, sfx, self.game.touch_size);
         }
     }
 
@@ -353,24 +341,23 @@ impl Widget for TitleScreen {
                 EventResult::Ignored
             }
             Event::MouseDown { pos, .. } => {
-                // The size gear + its dropdown come first: an open
-                // dropdown eats the click either way.
                 if let Some(t) = &self.touch_layout {
-                    if chrome::hit(&t.gear_btn, pos.x, pos.y) {
-                        self.size_menu_open = !self.size_menu_open;
+                    if chrome::hit(&t.gear, pos.x, pos.y) {
+                        self.panel_open = !self.panel_open;
                         return EventResult::Consumed;
                     }
-                    if self.size_menu_open {
-                        if let Some(opts) = &t.size_opts {
-                            for (opt, preset) in opts.iter().zip(chrome::TouchSize::ALL) {
-                                if chrome::hit(opt, pos.x, pos.y) {
-                                    self.game.set_touch_size(preset);
-                                    break;
-                                }
+                    if self.panel_open {
+                        let sizes = t.panel.sizes.iter().zip(chrome::TouchSize::ALL);
+                        for (rect, size) in sizes {
+                            if chrome::hit(rect, pos.x, pos.y) {
+                                self.game.set_touch_size(size);
                             }
                         }
-                        self.size_menu_open = false;
-                        return EventResult::Consumed;
+                        // Anywhere else puts it away, and does nothing more.
+                        if !chrome::hit(&t.panel.frame, pos.x, pos.y) {
+                            self.panel_open = false;
+                            return EventResult::Consumed;
+                        }
                     }
                 }
                 if chrome::hit(&self.music_btn, pos.x, pos.y) {
@@ -385,11 +372,13 @@ impl Widget for TitleScreen {
                 } else if self
                     .touch_layout
                     .as_ref()
-                    .is_some_and(|t| chrome::hit(&t.menu_btn, pos.x, pos.y))
+                    .is_some_and(|t| chrome::hit(&t.menu, pos.x, pos.y))
                 {
                     // The mobile menu button = the Esc key.
                     self.game.set_key(&Key::Escape, true);
                     self.game.set_key(&Key::Escape, false);
+                    EventResult::Consumed
+                } else if self.panel_open {
                     EventResult::Consumed
                 } else {
                     let (gx, gy) = self.to_game_coords(pos.x, pos.y);
@@ -437,5 +426,58 @@ mod tests {
         // (menu buttons live there now) without touching the toggles.
         assert_eq!(t.on_event(&click(400.0, 20.0)), EventResult::Consumed);
         assert!(!t.game.music_on && !t.game.sfx_on);
+    }
+
+    /// On a phone the sound and the button sizes are behind the gear.
+    #[test]
+    fn the_gear_opens_a_panel_and_a_press_elsewhere_closes_it() {
+        use agg_gui::event::MouseButton;
+        use agg_gui::geometry::Point;
+        let mut t = TitleScreen::new();
+        let phone = chrome::touch_rects(844.0, 390.0, t.game.touch_size);
+        t.touch_layout = Some(phone);
+        let press = |t: &mut TitleScreen, r: &GuiRect| {
+            let pos = Point {
+                x: r.x + r.width / 2.0,
+                y: r.y + r.height / 2.0,
+            };
+            t.on_event(&Event::MouseDown {
+                pos,
+                button: MouseButton::Left,
+                modifiers: Default::default(),
+            })
+        };
+        let largest = phone.panel.sizes[3];
+        press(&mut t, &largest);
+        assert_eq!(t.game.touch_size, chrome::TouchSize::M, "not open yet");
+        press(&mut t, &phone.gear);
+        press(&mut t, &largest);
+        assert_eq!(t.game.touch_size, chrome::TouchSize::XL);
+        assert!(t.panel_open, "stays open to try another");
+        press(&mut t, &phone.thumbs[0].1);
+        assert!(!t.panel_open);
+    }
+
+    /// Nothing moves behind the panel, and the game goes on after it.
+    #[test]
+    fn the_game_waits_behind_the_panel() {
+        let mut game = Game::new(None);
+        game.start_game(0);
+        game.advance(0);
+        game.advance(1000);
+        let rock = |g: &Game| {
+            g.rocks
+                .big()
+                .iter()
+                .map(|r| (r.x_pos, r.y_pos))
+                .collect::<Vec<_>>()
+        };
+        let before = rock(&game);
+        game.held_still = true;
+        game.advance(2000);
+        assert_eq!(rock(&game), before);
+        game.held_still = false;
+        game.advance(3000);
+        assert_ne!(rock(&game), before);
     }
 }
