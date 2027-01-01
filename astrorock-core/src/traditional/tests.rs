@@ -379,3 +379,44 @@ fn the_saucers_are_sized_by_the_ship() {
     assert!((0.9..1.4).contains(&(big / ship)), "{big} to {ship}");
     assert!((0.45..0.55).contains(&(small / big)), "{small} to {big}");
 }
+
+/// A small saucer flying right along the middle of the screen's top half.
+fn small_saucer(g: &mut Traditional) {
+    let mut sprite = Sprite::new();
+    sprite.set_sequence(g.art.small_saucer.clone());
+    (sprite.x_pos, sprite.y_pos) = (320.0, 100.0);
+    (sprite.x_delta, sprite.y_delta) = (3.2, 0.0);
+    g.saucer = Some(Saucer::crossing(sprite, true));
+}
+
+#[test]
+fn a_shot_across_the_small_saucer_never_misses_it() {
+    // Straight up through its middle, from every distance a beat can start.
+    for start in 0..14 {
+        let (mut g, mut ev) = alone();
+        small_saucer(&mut g);
+        let mut sprite = Sprite::new();
+        sprite.set_sequence(g.art.shot.clone());
+        (sprite.x_pos, sprite.y_pos) = (330.0, 140.0 + start as f32);
+        (sprite.x_delta, sprite.y_delta) = (0.0, -(SHOT_SPEED + 5.0));
+        g.shots.push(Shot { sprite, life: 20 });
+        step(&mut g, &mut ev, 6);
+        assert!(g.saucer.is_none(), "from {start} it went right through");
+        assert_eq!(g.score, 1000);
+    }
+}
+
+#[test]
+fn a_shot_hits_the_nearer_of_two_things_in_its_way() {
+    let (mut g, mut ev) = alone();
+    small_saucer(&mut g);
+    g.add_rock(RockSize::Small, (322.0, 78.0), (0.0, 0.0));
+    let mut sprite = Sprite::new();
+    sprite.set_sequence(g.art.shot.clone());
+    (sprite.x_pos, sprite.y_pos) = (323.0, 118.0);
+    (sprite.x_delta, sprite.y_delta) = (0.0, -40.0);
+    g.shots.push(Shot { sprite, life: 20 });
+    step(&mut g, &mut ev, 1);
+    assert!(g.saucer.is_none());
+    assert_eq!((g.score, g.rocks.len()), (1000, 1));
+}

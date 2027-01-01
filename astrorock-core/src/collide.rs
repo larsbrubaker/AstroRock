@@ -120,7 +120,7 @@ pub fn player_vs_rocks(ship: &mut PlayerShip, rocks: &mut Rocks, ctx: &mut Colli
                 let hit = {
                     let rock = rock_at(rocks, class, ri);
                     let shot = ship.shots[ship.cur_shots].iter().nth(si).expect("pool");
-                    rock.visible && shot.visible && rock.collide_sprite(shot, &ctx.clip)
+                    rock.visible && shot.visible && rock.collide_on_the_way(shot, &ctx.clip)
                 };
                 if hit {
                     let score = damage_rock(rocks, class, ri, shot_damage, ctx);
@@ -196,7 +196,7 @@ pub fn player_vs_gloops(ship: &mut PlayerShip, gloops: &mut Gloops, ctx: &mut Co
             let hit = {
                 let g = &gloops.pool()[gi];
                 let shot = ship.shots[ship.cur_shots].iter().nth(si).expect("pool");
-                g.visible && shot.visible && g.collide_sprite(shot, &ctx.clip)
+                g.visible && shot.visible && g.collide_on_the_way(shot, &ctx.clip)
             };
             if hit {
                 let score = gloops.damage(gi, shot_damage, ctx.world, ctx.explosions, ctx.events);
@@ -243,7 +243,7 @@ pub fn player_vs_hks(ship: &mut PlayerShip, hks: &mut Hks, ctx: &mut CollideCtx)
                 for si in 0..hks.shots[pi].len() {
                     let hit = {
                         let shot = hks.shots[pi].get(si);
-                        shot.visible && shot.collide_sprite(&ship.sprite, &ctx.clip)
+                        shot.visible && shot.collide_on_the_way(&ship.sprite, &ctx.clip)
                     };
                     if hit {
                         ctx.explosions.explo_sprite(
@@ -302,7 +302,7 @@ pub fn player_vs_hks(ship: &mut PlayerShip, hks: &mut Hks, ctx: &mut CollideCtx)
                         let player_shot = ship.shots[ship.cur_shots].iter().nth(ps).expect("pool");
                         hk_shot.visible
                             && player_shot.visible
-                            && hk_shot.collide_sprite(player_shot, &ctx.clip)
+                            && hk_shot.collide_on_the_way(player_shot, &ctx.clip)
                     };
                     if hit {
                         ctx.explosions.explo_sprite(
@@ -324,7 +324,7 @@ pub fn player_vs_hks(ship: &mut PlayerShip, hks: &mut Hks, ctx: &mut CollideCtx)
                 let hit = {
                     let h = &hks.pool()[hi];
                     let player_shot = ship.shots[ship.cur_shots].iter().nth(ps).expect("pool");
-                    h.visible && player_shot.visible && h.collide_sprite(player_shot, &ctx.clip)
+                    h.visible && player_shot.visible && h.collide_on_the_way(player_shot, &ctx.clip)
                 };
                 if hit {
                     let score = hks.damage(hi, shot_damage, ctx.world, ctx.explosions, ctx.events);
@@ -459,7 +459,7 @@ pub fn player_vs_bombers(
                         let player_shot = ship.shots[ship.cur_shots].iter().nth(ps).expect("pool");
                         bomb.visible
                             && player_shot.visible
-                            && bomb.collide_sprite(player_shot, &ctx.clip)
+                            && bomb.collide_on_the_way(player_shot, &ctx.clip)
                     };
                     if hit {
                         bombers.bombs[pi].damage_bomb(
@@ -483,7 +483,7 @@ pub fn player_vs_bombers(
                 let hit = {
                     let b = &bombers.pool()[i];
                     let player_shot = ship.shots[ship.cur_shots].iter().nth(ps).expect("pool");
-                    b.visible && player_shot.visible && b.collide_sprite(player_shot, &ctx.clip)
+                    b.visible && player_shot.visible && b.collide_on_the_way(player_shot, &ctx.clip)
                 };
                 if hit {
                     let score =
@@ -613,7 +613,7 @@ pub fn player_vs_spikeballs(
             let hit = {
                 let b = &spikeballs.pool()[bi];
                 let player_shot = ship.shots[ship.cur_shots].iter().nth(ps).expect("pool");
-                b.visible && player_shot.visible && b.collide_sprite(player_shot, &ctx.clip)
+                b.visible && player_shot.visible && b.collide_on_the_way(player_shot, &ctx.clip)
             };
             if hit {
                 let score = spikeballs.damage(
@@ -701,7 +701,7 @@ pub fn player_vs_fastdeaths(
             let hit = {
                 let f = &fastdeaths.pool()[fi];
                 let player_shot = ship.shots[ship.cur_shots].iter().nth(ps).expect("pool");
-                f.visible && player_shot.visible && f.collide_sprite(player_shot, &ctx.clip)
+                f.visible && player_shot.visible && f.collide_on_the_way(player_shot, &ctx.clip)
             };
             if hit {
                 let score =

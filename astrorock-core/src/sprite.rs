@@ -90,6 +90,8 @@ pub struct Sprite {
     pub y_delta: f32,
     pub x_pos: f32,
     pub y_pos: f32,
+    /// How far the last update moved it; nothing if it was just put there.
+    pub moved: (f32, f32),
     pub visible: bool,
     /// Updates until self-destruction; 0 = never times out.
     pub duration: u32,
@@ -112,6 +114,7 @@ impl Sprite {
             y_delta: 1.0,
             x_pos: 0.0,
             y_pos: 0.0,
+            moved: (0.0, 0.0),
             visible: true,
             duration: 0,
             num_moved: 0,
@@ -128,6 +131,7 @@ impl Sprite {
         self.cur_frame = 0.0;
         self.x_pos = 0.0;
         self.y_pos = 0.0;
+        self.moved = (0.0, 0.0);
         self.x_delta = 1.0;
         self.y_delta = 1.0;
     }
@@ -195,6 +199,7 @@ impl Sprite {
     /// `CSprite::Update` — AI, movement, wrap, animation. `clip` is
     /// `CSprite::SpriteClipRect` (world bounds during play).
     pub fn update(&mut self, clip: &Rect, rand: &mut Rand) -> UpdateResult {
+        self.moved = (0.0, 0.0);
         if !self.visible {
             return UpdateResult::Live;
         }
@@ -218,6 +223,7 @@ impl Sprite {
 
         self.x_pos += self.x_delta;
         self.y_pos += self.y_delta;
+        self.moved = (self.x_delta, self.y_delta);
 
         // USE_WRAPPING is a mandatory define — right/bottom double as
         // the wrap modulus (left/top are 0 in play).
@@ -289,6 +295,35 @@ impl Sprite {
             other.y_pos as i32 - other_art.hot_y,
             clip,
         )
+    }
+
+    /// Where `other` was, seen from this sprite, on its way through the
+    /// last beat: offsets from where it is now, in steps of a pixel at most,
+    /// first to last. The last is no offset.
+    ///
+    /// The 1997 game looked only at where things had got to, and a fast shot
+    /// went from one side of a small ship to the other without touching it.
+    pub(crate) fn way_of(&self, other: &Sprite) -> impl Iterator<Item = (i32, i32)> {
+        let x = other.moved.0 - self.moved.0;
+        let y = other.moved.1 - self.moved.1;
+        let steps = x.abs().max(y.abs()).ceil() as i32;
+        (0..=steps).rev().map(move |left| {
+            let back = left as f32 / steps.max(1) as f32;
+            (-(x * back).round() as i32, -(y * back).round() as i32)
+        })
+    }
+
+    /// [`Self::collide_sprite`] for a shot: whether the two touched anywhere
+    /// on the way they came in the last beat.
+    pub fn collide_on_the_way(&self, other: &Sprite, clip: &Rect) -> bool {
+        if !(self.visible && other.visible) {
+            return false;
+        }
+        let art = other.current_art();
+        let x = other.x_pos as i32 - art.hot_x;
+        let y = other.y_pos as i32 - art.hot_y;
+        self.way_of(other)
+            .any(|(dx, dy)| self.collide_frame(art, x + dx, y + dy, clip))
     }
 
     /// `Collide(CFrame*, xOff, yOff)` — pixel-level against a frame
@@ -480,6 +515,39 @@ mod tests {
         assert!(a.collide_sprite(&b, &clip));
         b.x_pos = 800.0;
         assert!(!a.collide_sprite(&b, &clip));
+    }
+
+    #[test]
+    fn a_fast_sprite_hits_what_it_jumped_over() {
+        let clip = world_clip();
+        let mut rand = Rand::new();
+        let (mut target, mut shot) = (ship_sprite(), ship_sprite());
+        target.set_sequence(sequence::ast_small());
+        shot.set_sequence(sequence::shot01());
+        (target.x_pos, target.y_pos) = (1000.0, 500.0);
+        (target.x_delta, target.y_delta) = (-10.0, 0.0);
+        (shot.x_pos, shot.y_pos) = (960.0, 500.0);
+        (shot.x_delta, shot.y_delta) = (60.0, 0.0);
+        let _ = target.update(&clip, &mut rand);
+        let _ = shot.update(&clip, &mut rand);
+        assert!(!target.collide_sprite(&shot, &clip), "it is past it");
+        assert!(target.collide_on_the_way(&shot, &clip));
+        assert!(shot.collide_on_the_way(&target, &clip));
+
+        // Past it on one side is still a miss.
+        shot.y_pos += 40.0;
+        assert!(!target.collide_on_the_way(&shot, &clip));
+        // Put down there, it came from nowhere.
+        shot.y_pos = 500.0;
+        shot.moved = (0.0, 0.0);
+        target.moved = (0.0, 0.0);
+        assert!(!target.collide_on_the_way(&shot, &clip));
+
+        // Over the seam of the world.
+        (target.x_pos, shot.x_pos) = (2040.0, 30.0);
+        shot.moved = (60.0, 0.0);
+        assert!(!target.collide_sprite(&shot, &clip));
+        assert!(target.collide_on_the_way(&shot, &clip));
     }
 
     #[test]

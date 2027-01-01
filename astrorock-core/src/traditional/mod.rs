@@ -251,6 +251,7 @@ impl Traditional {
         self.ship.y_pos = SCREEN_H as f32 / 2.0;
         self.ship.x_delta = 0.0;
         self.ship.y_delta = 0.0;
+        self.ship.moved = (0.0, 0.0);
         self.ship.cur_frame = 0.0;
         self.ship.frame_advance = 0.0;
         self.ship.visible = true;
@@ -281,6 +282,7 @@ impl Traditional {
                 self.ship.y_pos = (40 + self.rand.rand(SCREEN_H as u32 - 80)) as f32;
                 self.ship.x_delta = 0.0;
                 self.ship.y_delta = 0.0;
+                self.ship.moved = (0.0, 0.0);
                 self.ship.visible = true;
                 self.state = ShipState::Flying;
                 if self.rand.rand(HYPERSPACE_RISK) == 0 {
@@ -330,6 +332,8 @@ impl Traditional {
         sprite.set_sequence(self.art.shot.clone());
         sprite.x_pos = self.ship.x_pos + x * SHOT_SPEED;
         sprite.y_pos = self.ship.y_pos + y * SHOT_SPEED;
+        // It came out of the ship, and hits what is right in front of it.
+        sprite.moved = (x * SHOT_SPEED, y * SHOT_SPEED);
         // Half the ship's own speed carries over, as in the arcade.
         sprite.x_delta = x * SHOT_SPEED + self.ship.x_delta * 0.5;
         sprite.y_delta = y * SHOT_SPEED + self.ship.y_delta * 0.5;
@@ -444,13 +448,25 @@ impl Traditional {
     // --- Collisions -----------------------------------------------------
 
     fn collide(&mut self, events: &mut Events) {
-        // Shots against rocks: the player's score, the saucer's do not.
+        // Shots against rocks: the player's score, the saucer's do not. A
+        // shot of the player's that met the saucer first is left for it.
         for from_player in [true, false] {
             let mut s = 0;
             while s < self.shots_of(from_player).len() {
                 let shot = &self.shots_of(from_player)[s].sprite;
-                let hit = self.rocks.iter().position(|r| touching(&r.sprite, shot));
-                let Some(rock) = hit else {
+                let first = self
+                    .rocks
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| Some((met(&r.sprite, shot)?, i)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                let saucer = self
+                    .saucer
+                    .as_ref()
+                    .filter(|_| from_player)
+                    .and_then(|saucer| met(&saucer.sprite, shot));
+                let hit = first.filter(|(when, _)| saucer.is_none_or(|s| *when < s));
+                let Some((_, rock)) = hit else {
                     s += 1;
                     continue;
                 };
@@ -470,7 +486,7 @@ impl Traditional {
             let shot = self
                 .shots
                 .iter()
-                .position(|s| touching(&saucer.sprite, &s.sprite));
+                .position(|s| met(&saucer.sprite, &s.sprite).is_some());
             let rock = self
                 .rocks
                 .iter()
@@ -500,7 +516,7 @@ impl Traditional {
         } else if let Some(shot) = self
             .saucer_shots
             .iter()
-            .position(|s| touching(&self.ship, &s.sprite))
+            .position(|s| met(&self.ship, &s.sprite).is_some())
         {
             self.saucer_shots.remove(shot);
             self.lose_ship(events);
@@ -543,10 +559,24 @@ fn nearest(delta: i32, size: i32) -> i32 {
 /// kills here, so this checks both sprites' pixels; the 1997 test
 /// (`Sprite::collide_sprite`) treats one of them as a solid box.
 fn touching(a: &Sprite, b: &Sprite) -> bool {
+    touching_at(a, b, (0, 0))
+}
+
+/// When in the last beat a shot first touched a sprite, 0 (its start) to 1.
+/// A shot goes further in a beat than the small saucer is wide, so where
+/// both have got to does not tell.
+fn met(a: &Sprite, shot: &Sprite) -> Option<f32> {
+    let steps = a.way_of(shot).count().max(2) - 1;
+    let step = a.way_of(shot).position(|at| touching_at(a, shot, at))?;
+    Some(step as f32 / steps as f32)
+}
+
+/// [`touching`], with `b` moved by `(dx, dy)`.
+fn touching_at(a: &Sprite, b: &Sprite, (dx, dy): (i32, i32)) -> bool {
     let (art_a, art_b) = (a.current_art(), b.current_art());
     // Where b's top left lands inside a's frame.
-    let left = nearest(b.x_pos as i32 - a.x_pos as i32, SCREEN_W) - art_b.hot_x + art_a.hot_x;
-    let top = nearest(b.y_pos as i32 - a.y_pos as i32, SCREEN_H) - art_b.hot_y + art_a.hot_y;
+    let left = nearest(b.x_pos as i32 + dx - a.x_pos as i32, SCREEN_W) - art_b.hot_x + art_a.hot_x;
+    let top = nearest(b.y_pos as i32 + dy - a.y_pos as i32, SCREEN_H) - art_b.hot_y + art_a.hot_y;
     let solid = |f: &Frame, x: i32, y: i32| f.get(x, y) != 0;
     (top.max(0)..(top + art_b.height).min(art_a.height)).any(|y| {
         (left.max(0)..(left + art_b.width).min(art_a.width))

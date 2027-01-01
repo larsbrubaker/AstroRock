@@ -37,6 +37,16 @@ pub(crate) struct Saucer {
 }
 
 impl Saucer {
+    /// At the edge, with the whole screen to cross.
+    pub(super) fn crossing(sprite: Sprite, small: bool) -> Self {
+        Self {
+            sprite,
+            small,
+            left_to_go: SCREEN_W as f32,
+            reload: FIRE_EVERY,
+        }
+    }
+
     pub fn score(&self) -> u32 {
         if self.small {
             1000
@@ -104,12 +114,7 @@ impl Traditional {
         sprite.y_pos = (40 + self.rand.rand(SCREEN_H as u32 - 80)) as f32;
         sprite.x_delta = if from_left { speed } else { -speed };
         sprite.y_delta = 0.0;
-        self.saucer = Some(Saucer {
-            sprite,
-            small,
-            left_to_go: SCREEN_W as f32,
-            reload: FIRE_EVERY,
-        });
+        self.saucer = Some(Saucer::crossing(sprite, small));
         events.push(GameEvent::SfxShimmer);
     }
 

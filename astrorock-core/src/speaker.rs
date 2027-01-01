@@ -178,7 +178,8 @@ pub fn player_vs_speaker(
     for si in 0..15usize {
         let hit_at = {
             let shot = ship.shots[cur].iter().nth(si).expect("pool");
-            (shot.visible && sp.collide_sprite(shot, &ctx.clip)).then_some((shot.x_pos, shot.y_pos))
+            (shot.visible && sp.collide_on_the_way(shot, &ctx.clip))
+                .then_some((shot.x_pos, shot.y_pos))
         };
         if let Some((x, y)) = hit_at {
             touched = true;

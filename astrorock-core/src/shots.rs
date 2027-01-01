@@ -159,6 +159,7 @@ impl Shots {
                 s.x_delta = xadd;
                 s.y_delta = yadd;
                 self.counters[i] = 0;
+                s.moved = (0.0, 0.0);
                 s.cur_frame = 0.0;
                 s.visible = true;
                 events.push(GameEvent::SfxShotFire { tier: self.tier });
