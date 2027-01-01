@@ -14,6 +14,7 @@ impl Game {
     pub fn release_keys(&mut self) {
         self.count_turning(self.now_ms());
         self.held.release_all();
+        self.taps.clear();
         self.keys_from_player();
     }
 
@@ -42,11 +43,16 @@ impl Game {
         self.somebody_is_here();
         let code = agg_gui::event::physical_key();
         let code = code.as_deref();
-        let binding = self.menu.bindings.lookup_pressed(key, code);
+        let changed = self.held.changes_what_keys_type();
+        let bindings = &self.menu.bindings;
+        let binding = self.layout.lookup(bindings, key, code, changed);
         self.count_turning(self.now_ms());
         let repeat = down && self.held.is_down(key, code);
         if down {
             self.held.press(key, code, binding, self.now_ms());
+            if let Some(action) = binding.filter(|_| !repeat) {
+                self.taps.pressed(action);
+            }
         } else {
             self.held.release(key, code, binding);
         }

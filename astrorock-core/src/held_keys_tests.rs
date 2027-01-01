@@ -235,6 +235,70 @@ fn a_key_does_the_same_with_shift_down() {
     assert!(keyboard.screen.game.keys.left);
 }
 
+/// On a Dvorak keyboard the key left of X types `;`, and `:` with Shift, which
+/// fires. On a US one it is Z, and that is what this player thrusts with.
+#[test]
+fn a_dvorak_player_turns_while_shooting() {
+    use crate::input::Binding;
+    for turned_before in [true, false] {
+        let mut game = playing();
+        for (action, typed) in [
+            (Binding::Left, ';'),
+            (Binding::Right, 'q'),
+            (Binding::Thrust, 'z'),
+        ] {
+            game.menu.bindings.assign(action, Key::Char(typed));
+        }
+        let mut send = |code: &str, key: Key, down| {
+            with_physical_key(Some(code.into()), || game.set_key(&key, down));
+            game.keys
+        };
+        if turned_before {
+            send("KeyZ", Key::Char(';'), true);
+            send("KeyZ", Key::Char(';'), false);
+        }
+        send("Slash", Key::Char('z'), true);
+        send("ShiftLeft", Key::Other("Shift".into()), true);
+        let keys = send("KeyZ", Key::Char(':'), true);
+        assert!(keys.left && keys.fire && keys.thrust, "{keys:?}");
+        let keys = send("Slash", Key::Char('Z'), false);
+        assert!(keys.left && !keys.thrust, "{keys:?}");
+        let keys = send("KeyZ", Key::Char(':'), false);
+        assert!(!keys.left, "{keys:?}");
+    }
+}
+
+/// The game looks at the keys 30 times a second. What was pressed and let go
+/// in between still counts, and so does a second press of the trigger.
+#[test]
+fn a_press_between_two_beats_counts() {
+    use crate::input::{Binding, Taps};
+    let fire = KeysHeld {
+        fire: true,
+        ..NOTHING
+    };
+    let mut taps = Taps::default();
+    taps.pressed(Binding::Fire);
+    assert_eq!(taps.beat(NOTHING), fire, "pressed and let go");
+    assert_eq!(taps.beat(NOTHING), NOTHING);
+
+    assert_eq!(taps.beat(fire), fire);
+    taps.pressed(Binding::Fire);
+    assert_eq!(taps.beat(fire), NOTHING, "let go and pressed again");
+    assert_eq!(taps.beat(fire), fire);
+    assert_eq!(taps.beat(fire), fire, "held");
+
+    // Thrust and the shield never blink.
+    let thrust = KeysHeld {
+        thrust: true,
+        ..NOTHING
+    };
+    assert_eq!(taps.beat(thrust), thrust);
+    taps.pressed(Binding::Thrust);
+    assert_eq!(taps.beat(thrust), thrust);
+    assert_eq!(taps.beat(NOTHING), NOTHING);
+}
+
 #[test]
 fn the_ship_does_what_the_fingers_do() {
     const KEYS: [&str; 10] = [

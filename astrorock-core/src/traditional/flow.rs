@@ -22,7 +22,7 @@ impl Game {
             self.end_traditional();
             return;
         }
-        let (keys, touch) = (self.keys, self.touch);
+        let (keys, touch) = (self.taps.beat(self.keys), self.touch);
         let turn = self.turn_keys.take_beat();
         let inputs = ShipInputs {
             turn,

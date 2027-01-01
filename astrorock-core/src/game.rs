@@ -31,8 +31,9 @@ use crate::gloops::Gloops;
 use crate::goodies::Goodies;
 use crate::heartbeat::HeartBeat;
 use crate::hks::Hks;
-use crate::input::{HeldKeys, KeysHeld};
+use crate::input::{HeldKeys, KeysHeld, Taps};
 use crate::intermission::{Intermission, LevelStats};
+use crate::layout::Layout;
 use crate::menu::Menu;
 use crate::palette::{FadeBlits, Palette};
 use crate::play_pictures::PlayPictures;
@@ -112,6 +113,8 @@ pub struct Game {
     pub(crate) keys: KeysHeld,
     pub(crate) held: HeldKeys,
     pub(crate) turn_keys: TurnKeys,
+    pub(crate) taps: Taps,
+    pub(crate) layout: Layout,
     /// How far into the next beat the screen is, 0 to 1.
     pub(crate) ahead: f32,
     pub(crate) enter_pressed: bool,
@@ -252,6 +255,8 @@ impl Game {
             keys: KeysHeld::default(),
             held: HeldKeys::default(),
             turn_keys: TurnKeys::default(),
+            taps: Taps::default(),
+            layout: Layout::default(),
             ahead: 0.0,
             enter_pressed: false,
             ship: PlayerShip::new(),
@@ -447,7 +452,10 @@ impl Game {
                     }
                 }
                 // The keys being chosen are not flying the ship yet.
-                Screen::Playing if self.asking_for_a_key() => self.turn_keys.clear(),
+                Screen::Playing if self.asking_for_a_key() => {
+                    self.turn_keys.clear();
+                    self.taps.clear();
+                }
                 Screen::Playing => {
                     // The C++ switch arm: transitions first, then
                     // `AdvanceFrames` — even on the beat the state
@@ -475,7 +483,10 @@ impl Game {
             self.enter_pressed = false;
         }
         match self.state {
-            Screen::Menu | Screen::Demo => self.turn_keys.clear(),
+            Screen::Menu | Screen::Demo => {
+                self.turn_keys.clear();
+                self.taps.clear();
+            }
             _ => self.turn_keys.drop_backlog(),
         }
         // `SaveConfig`: persist once a change settles (never mid-drag).
@@ -489,7 +500,10 @@ impl Game {
     /// [`Self::sim_beat`] with the player at the keys.
     pub(crate) fn player_beat(&mut self, clip: Rect) {
         let turn = self.turn_keys.take_beat();
+        let held = self.keys;
+        self.keys = self.taps.beat(held);
         self.sim_beat(clip, turn);
+        self.keys = held;
     }
 
     /// One beat of `UpdateAll` — runs while Playing, during the

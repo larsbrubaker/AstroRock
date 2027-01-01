@@ -43,6 +43,7 @@ pub mod input;
 pub mod intermission;
 pub mod joystick;
 mod keys;
+mod layout;
 pub mod menu;
 mod menu_buttons;
 pub mod menu_config;

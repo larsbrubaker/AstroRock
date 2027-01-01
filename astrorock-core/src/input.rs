@@ -173,6 +173,13 @@ impl HeldKeys {
         self.down.iter().any(|held| held.is(key, code))
     }
 
+    /// Shift or Option is down.
+    pub(crate) fn changes_what_keys_type(&self) -> bool {
+        let changes =
+            |key: &Key| matches!(key, Key::Other(name) if name == "Shift" || name == "Alt");
+        self.down.iter().any(|held| changes(&held.key))
+    }
+
     /// Whether the key that is known as `key` is down.
     pub(crate) fn is_down_as(&self, key: &Key) -> bool {
         let label = key_label(key);
@@ -217,6 +224,53 @@ impl HeldKeys {
     }
 }
 
+/// Presses since the last beat (modern). The game looks at the keys once a
+/// beat, and a quick finger fits a press, or a release and a press, between.
+#[derive(Default)]
+pub(crate) struct Taps {
+    pressed: Vec<Binding>,
+    /// What the last beat was told.
+    told: KeysHeld,
+}
+
+impl Taps {
+    pub fn pressed(&mut self, action: Binding) {
+        if !self.pressed.contains(&action) {
+            self.pressed.push(action);
+        }
+    }
+
+    /// Nobody is flying by these keys.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// What one beat is to go by, with `held` down now.
+    pub fn beat(&mut self, held: KeysHeld) -> KeysHeld {
+        let pressed = std::mem::take(&mut self.pressed);
+        let tapped = |action| pressed.contains(&action);
+        // These go off once a press: pressed again, the beat before the press
+        // has to see them up.
+        let mut once = |action, held: bool, told: bool| {
+            if tapped(action) && told {
+                self.pressed.push(action);
+                return false;
+            }
+            held || tapped(action)
+        };
+        let fire = once(Binding::Fire, held.fire, self.told.fire);
+        let bomb = once(Binding::Bomb, held.bomb, self.told.bomb);
+        self.told = KeysHeld {
+            thrust: held.thrust || tapped(Binding::Thrust),
+            shield: held.shield || tapped(Binding::Shield),
+            fire,
+            bomb,
+            ..held
+        };
+        self.told
+    }
+}
+
 /// The classic alternates — active unless their key is claimed as a
 /// primary for a DIFFERENT action (rebinding wins, like the original's
 /// single `KeyArray` scan honoring only the `Global*Key` slots).
@@ -230,27 +284,6 @@ const ALTERNATES: [(&Key, Binding); 8] = [
     (&Key::Char('b'), Binding::Bomb),
     (&Key::Char(' '), Binding::Shield),
 ];
-
-/// What the physical key `code` types on a US keyboard with nothing else
-/// down, for the keys that type.
-fn plain_key(code: &str) -> Option<Key> {
-    let letter = code.strip_prefix("Key").or(code.strip_prefix("Digit"));
-    let typed = match code {
-        "Minus" => '-',
-        "Equal" => '=',
-        "BracketLeft" => '[',
-        "BracketRight" => ']',
-        "Backslash" => '\\',
-        "Semicolon" => ';',
-        "Quote" => '\'',
-        "Backquote" => '`',
-        "Comma" => ',',
-        "Period" => '.',
-        "Slash" => '/',
-        _ => letter?.chars().next()?.to_ascii_lowercase(),
-    };
-    Some(Key::Char(typed))
-}
 
 /// What is printed on `key`.
 pub(crate) fn key_label(key: &Key) -> String {
@@ -279,7 +312,7 @@ pub(crate) fn key_label(key: &Key) -> String {
 }
 
 /// Case-insensitive key equality (Char keys arrive shifted).
-fn key_matches(a: &Key, b: &Key) -> bool {
+pub(crate) fn key_matches(a: &Key, b: &Key) -> bool {
     match (a, b) {
         (Key::Char(x), Key::Char(y)) => x.eq_ignore_ascii_case(y),
         _ => a == b,
@@ -363,12 +396,6 @@ impl Bindings {
             }
         }
         None
-    }
-
-    /// [`Self::lookup`] for a key that may be typing something else because
-    /// Shift or Option is down: then it does what it does without them.
-    pub fn lookup_pressed(&self, key: &Key, code: Option<&str>) -> Option<Binding> {
-        self.lookup(key).or_else(|| self.lookup(&plain_key(code?)?))
     }
 
     /// `STATE_GETAKEY` assignment with the `CheckAndSwap` rule: if the
