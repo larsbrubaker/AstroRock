@@ -82,8 +82,10 @@ fn model(gpu: &HeadlessGpu, ship: &HdShip, heading: usize, zoom: usize) -> Pictu
     };
     let (black, white) = (over(0.0), over(1.0));
     let rgba = black
-        .chunks_exact(4)
-        .zip(white.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(white.as_chunks::<4>().0)
         .map(|(b, w)| {
             let clear = (w[1] as f32 - b[1] as f32) / 255.0;
             let alpha = (1.0 - clear).clamp(0.0, 1.0);
