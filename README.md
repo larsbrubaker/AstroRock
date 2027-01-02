@@ -22,10 +22,18 @@ as the regression suite.
 ## Building
 
 Requires the [agg-gui](https://github.com/larsbrubaker/agg-gui) repo
-checked out as a sibling directory (`../agg-gui`), and
+checked out as a sibling directory (`../agg-gui`), alongside
+`../agg-rust`, `../tess2-rust` and
 [GFG-Engine](https://github.com/larsbrubaker/GFG-Engine) as another (`../GFG-Engine`).
 
+Test against the current default branches of those four repositories.
+CI checks out their latest commits and refreshes the two Git dependencies.
+Before tagging, refresh those dependencies too and commit the resulting
+Cargo.lock so the installer and gf.games can reproduce the tested build.
+Use the same sibling revisions for the AstroRock entry in site/games.toml.
+
 ```powershell
+cargo update -p tinybvh-rust -p crash-report
 cargo run -p astrorock-native      # desktop
 cargo test --workspace             # tests
 ```

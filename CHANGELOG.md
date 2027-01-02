@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Use the current TinyBVH 0.2 code for spark contacts and the current
+  crash reporter for desktop builds. Require agg-gui 0.11.3 for input.
+
 ## 0.3.1
 
 - The pause menu now offers Resume and End Game. End Game asks before

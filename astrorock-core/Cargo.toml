@@ -13,7 +13,7 @@ agg-gui = { workspace = true }
 agg-gui-wgpu = { workspace = true }
 gfg-scene = { workspace = true }
 glam = { workspace = true }
-tinybvh-rust = "0.1"
+tinybvh-rust = { git = "https://github.com/larsbrubaker/tinybvh-rust" }
 # Table generation for fixed_trig — pure-Rust libm so native and wasm
 # produce identical f32 bits (std trig differs between targets).
 libm = "0.2"

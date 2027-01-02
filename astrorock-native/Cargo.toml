@@ -28,4 +28,4 @@ gilrs = "0.11"
 # Panic reports to the MatterHackers CrashReporter, with the user's consent; the release
 # workflow compiles the ingest key in (CRASH_REPORTER_KEY), so other builds never send.
 # From its repository: 0.4, the first on agg-gui 0.11, is not on crates.io yet.
-crash-report = { git = "https://github.com/larsbrubaker/crash-report-rust", rev = "a4aa7a4", features = ["agg-gui"] }
+crash-report = { git = "https://github.com/larsbrubaker/crash-report-rust", features = ["agg-gui"] }

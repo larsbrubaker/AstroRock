@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -436,7 +436,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-native"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "agg-gui",
  "agg-gui-shell",
@@ -448,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-tools"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-wasm"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "agg-gui",
  "agg-gui-web-shell",
@@ -1240,7 +1240,7 @@ dependencies = [
 [[package]]
 name = "crash-report"
 version = "0.4.0"
-source = "git+https://github.com/larsbrubaker/crash-report-rust?rev=a4aa7a4#a4aa7a49ca8e9b74fa79fd42a100769908c0f2a4"
+source = "git+https://github.com/larsbrubaker/crash-report-rust#39d7f43620459b8d76fa5ddbf4d80755712ddb0e"
 dependencies = [
  "agg-gui",
  "backtrace",
@@ -4615,9 +4615,8 @@ dependencies = [
 
 [[package]]
 name = "tinybvh-rust"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b1a9fb707a971ad2bd77ef08bca680f7e26b5cb3c4c373a78d2155f11c38be0"
+version = "0.2.0"
+source = "git+https://github.com/larsbrubaker/tinybvh-rust#c49d98f28d6afb4f08d461dfdf1a0beb90dbff84"
 
 [[package]]
 name = "tinystr"
