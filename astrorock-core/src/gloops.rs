@@ -219,7 +219,7 @@ impl Gloops {
 
     /// `GloopsDraw` — type 4 reshuffles palettes every draw with
     /// LocalRand (visual-only; does not touch NetRand).
-    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
+    pub(crate) fn choose_colors(&mut self, local_rand: &mut Rand) {
         if self.cur_type == 4 {
             for i in 0..MAX_GLOOPS {
                 self.pool[i].blit = match local_rand.rand(3) {
@@ -229,6 +229,10 @@ impl Gloops {
                 };
             }
         }
+    }
+
+    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
+        self.choose_colors(local_rand);
         if self.num_gloops != 0 {
             for s in &self.pool {
                 s.draw(world, screen);

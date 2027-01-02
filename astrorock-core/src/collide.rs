@@ -246,7 +246,7 @@ pub fn player_vs_hks(ship: &mut PlayerShip, hks: &mut Hks, ctx: &mut CollideCtx)
                         shot.visible && shot.collide_on_the_way(&ship.sprite, &ctx.clip)
                     };
                     if hit {
-                        ctx.explosions.explo_sprite(
+                        ctx.explosions.explo_projectile(
                             hks.shots[pi].get_mut(si),
                             ctx.world,
                             ctx.events,
@@ -305,7 +305,7 @@ pub fn player_vs_hks(ship: &mut PlayerShip, hks: &mut Hks, ctx: &mut CollideCtx)
                             && hk_shot.collide_on_the_way(player_shot, &ctx.clip)
                     };
                     if hit {
-                        ctx.explosions.explo_sprite(
+                        ctx.explosions.explo_projectile(
                             hks.shots[pi].get_mut(hs),
                             ctx.world,
                             ctx.events,
@@ -352,8 +352,11 @@ pub fn player_vs_hks(ship: &mut PlayerShip, hks: &mut Hks, ctx: &mut CollideCtx)
                             .any(|b| b.visible && hk_shot.collide_sprite(b, &ctx.clip))
                 };
                 if hit {
-                    ctx.explosions
-                        .explo_sprite(hks.shots[pi].get_mut(hs), ctx.world, ctx.events);
+                    ctx.explosions.explo_projectile(
+                        hks.shots[pi].get_mut(hs),
+                        ctx.world,
+                        ctx.events,
+                    );
                 }
             }
         }

@@ -1,13 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
-- HD: on the config page, Graphics switches between Legacy, the 1997
-  pictures, and HD, which so far draws the player's ship and the asteroids
-  as 3D models at the window's full resolution. The ship follows the 1997
-  pictures and the box art; the asteroids' shapes and the way they tumble
-  are worked out of theirs. Both play exactly the same. (In Traditional only
-  the asteroids are HD yet.)
+- Configure → Graphics switches between the original Legacy pictures and
+  HD. Both use the same simulation, collision masks and replay inputs.
+  In HD the player, asteroids, enemies, speaker, bombs and pickups are
+  3D models. The menu monitor and Traditional mode use the models too.
+  The ship has flame paint, an oval grille, moving reflections, four
+  blue jets and a four-layer shield. Paired bolts light the hull and
+  shield in the weapon's color before converging on the original path.
+  Ships explode in rolling fire. Rocks scatter tumbling fragments.
+  Sparks bounce off nearby objects and ripple the shield. The instruments
+  keep the old layout with higher resolution lettering and model icons.
 - A fast shot hits what it crosses, in both games. It was only tried where
   it was at each beat, 14 or more pixels apart, and could jump right over
   Traditional's small saucer. What it meets first is what it hits.

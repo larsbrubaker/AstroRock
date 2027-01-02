@@ -98,7 +98,10 @@ impl HdRocks {
     /// Panics on a broken model: it ships inside the binary, so that is a
     /// build defect.
     pub fn new() -> Self {
-        let mut renderer = SceneRenderer::new();
+        let mut renderer = SceneRenderer::with_model_lighting(concat!(
+            include_str!("hd_flash.wgsl"),
+            include_str!("hd_rock.wgsl")
+        ));
         renderer.set_over_frame(true);
         let mut motions: HashMap<String, Motion> =
             serde_json::from_str(MOTION).expect("rocks.json reads");
@@ -126,6 +129,28 @@ impl HdRocks {
         rocks: impl IntoIterator<Item = Rock>,
         brightness: f32,
     ) -> bool {
+        self.paint_lit(ctx, game, area, rocks, brightness, Default::default())
+    }
+
+    pub(crate) fn target(&self, targets: &mut crate::hd_blast::Targets, rock: Rock) {
+        let motion = &self.sizes[rock.size].1;
+        let angle = motion.angle(rock.frame);
+        let sway = motion.sway(angle);
+        let pos = crate::hd_blast::center(rock.x + sway.x, rock.y + sway.y);
+        let pose = Mat4::from_translation(pos)
+            * Mat4::from_axis_angle(Vec3::from(motion.axis).normalize(), angle);
+        targets.rock(rock.size, pose, ROCKS[rock.size].1);
+    }
+
+    pub(crate) fn paint_lit(
+        &self,
+        ctx: &mut dyn DrawCtx,
+        game: (f64, f64, f64, f64),
+        area: &Rect,
+        rocks: impl IntoIterator<Item = Rock>,
+        brightness: f32,
+        lights: crate::hd_blast::Uniforms,
+    ) -> bool {
         let (dx, dy, dw, dh) = game;
         let scene = self.scene(rocks, brightness);
         if scene.instances.is_empty() {
@@ -135,6 +160,7 @@ impl HdRocks {
         let pixels = dw * dh * (t.sx * t.sy - t.shx * t.shy).abs();
         let mut renderer = self.renderer.borrow_mut();
         renderer.set_supersample(if pixels > SMOOTHED_PIXELS { 1 } else { 2 });
+        renderer.set_model_effects(lights);
         renderer.set_scene(scene);
         drop(renderer);
         ctx.save();

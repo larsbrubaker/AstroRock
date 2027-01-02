@@ -267,14 +267,22 @@ fn a_saucer_is_worth_200_and_its_own_shots_score_nothing() {
     sprite.set_sequence(g.art.shot.clone());
     (sprite.x_pos, sprite.y_pos) = (50.0, 50.0);
     (sprite.x_delta, sprite.y_delta) = (0.0, 0.0);
-    g.saucer_shots.push(Shot { sprite, life: 5 });
+    g.saucer_shots.push(Shot {
+        sprite,
+        heading: 0.0,
+        life: 5,
+    });
     g.collide(&mut ev);
     assert_eq!((g.rocks.len(), g.score), (0, 0));
 
     let mut sprite = Sprite::new();
     sprite.set_sequence(g.art.shot.clone());
     (sprite.x_pos, sprite.y_pos) = at;
-    g.shots.push(Shot { sprite, life: 5 });
+    g.shots.push(Shot {
+        sprite,
+        heading: 0.0,
+        life: 5,
+    });
     g.collide(&mut ev);
     assert!(g.saucer.is_none());
     assert_eq!(g.score, 200);
@@ -399,7 +407,11 @@ fn a_shot_across_the_small_saucer_never_misses_it() {
         sprite.set_sequence(g.art.shot.clone());
         (sprite.x_pos, sprite.y_pos) = (330.0, 140.0 + start as f32);
         (sprite.x_delta, sprite.y_delta) = (0.0, -(SHOT_SPEED + 5.0));
-        g.shots.push(Shot { sprite, life: 20 });
+        g.shots.push(Shot {
+            sprite,
+            heading: 0.0,
+            life: 20,
+        });
         step(&mut g, &mut ev, 6);
         assert!(g.saucer.is_none(), "from {start} it went right through");
         assert_eq!(g.score, 1000);
@@ -415,7 +427,11 @@ fn a_shot_hits_the_nearer_of_two_things_in_its_way() {
     sprite.set_sequence(g.art.shot.clone());
     (sprite.x_pos, sprite.y_pos) = (323.0, 118.0);
     (sprite.x_delta, sprite.y_delta) = (0.0, -40.0);
-    g.shots.push(Shot { sprite, life: 20 });
+    g.shots.push(Shot {
+        sprite,
+        heading: 0.0,
+        life: 20,
+    });
     step(&mut g, &mut ev, 1);
     assert!(g.saucer.is_none());
     assert_eq!((g.score, g.rocks.len()), (1000, 1));

@@ -33,6 +33,8 @@ pub mod game;
 mod game_audio;
 pub mod gloops;
 pub mod goodies;
+mod hd_blast;
+pub mod hd_fleet;
 pub mod hd_rocks;
 pub mod hd_ship;
 pub mod heartbeat;

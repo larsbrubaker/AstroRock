@@ -44,6 +44,7 @@ pub struct CompletedSpawn {
 
 pub struct SpawnFx {
     duration: u32,
+    pub(crate) sparks: Vec<(i32, i32, u8)>,
     kind: Option<SpawnKind>,
     cur_frame: f32,
     x: f32,
@@ -57,6 +58,7 @@ impl SpawnFx {
     pub fn new() -> Self {
         Self {
             duration: 0,
+            sparks: Vec::new(),
             kind: None,
             cur_frame: 0.0,
             x: 0.0,
@@ -134,21 +136,32 @@ impl SpawnFx {
     /// `DrawSpawnEffects` — the incoming object fading in through the
     /// `FadeBlit` table, then 90 shimmer pixels around the spawn point
     /// plus a flickering radar blip (LocalRand — visual-only).
+    pub(crate) fn incoming(&self) -> Option<(i32, i32, f32, f32)> {
+        self.active().then_some((
+            self.x as i32,
+            self.y as i32,
+            self.cur_frame,
+            1.0 - self.duration as f32 / SPAWN_DURATION as f32,
+        ))
+    }
+
     pub fn draw(
-        &self,
+        &mut self,
         world: &VirtualFrame,
         screen: &mut Frame,
         radar: &mut Radar,
         local_rand: &mut Rand,
         fades: &FadeBlits,
+        hd: bool,
     ) {
+        self.sparks.clear();
         if !self.active() {
             return;
         }
 
         // "fade in the obj for the last NUMFADES frames":
         // DrawOneFunc(where, x, y, CurFrame, 0, &FadeBlit[Duration/2]).
-        if self.duration < NUM_FADES as u32 * 2 {
+        if !hd && self.duration < NUM_FADES as u32 * 2 {
             let seq = match self.kind {
                 Some(SpawnKind::FastDeath) => sequence::fastdeth(),
                 None => unreachable!("active spawn has a kind"),
@@ -171,7 +184,11 @@ impl SpawnFx {
             let x = (self.x + crate::fixed_trig::cos_d(angle) * dist as f32) as i32;
             let y = (self.y + crate::fixed_trig::sin_d(angle) * dist as f32) as i32;
             let color = (PAL_START + local_rand.rand(PAL_DIST)) as u8;
-            world.pset(screen, x, y, color);
+            if hd {
+                self.sparks.push((x, y, color));
+            } else {
+                world.pset(screen, x, y, color);
+            }
         }
         // Radar blip at the spawn point.
         let mut blip = crate::sprite::Sprite::new();

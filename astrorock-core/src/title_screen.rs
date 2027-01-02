@@ -5,6 +5,8 @@
 //! frame each paint: advance the sim, compose, palette-convert to
 //! RGBA, and upload inside the themed chrome (chrome.rs).
 
+#[path = "hd_panels.rs"]
+mod panels;
 use std::sync::Arc;
 
 use agg_gui::draw_ctx::DrawCtx;
@@ -30,6 +32,7 @@ pub struct TitleScreen {
     children: Vec<Box<dyn Widget>>,
     pub(crate) game: Game,
     rgba: Vec<u8>,
+    panels: panels::Instruments,
     hull: chrome::Hull,
     /// Chrome button hit rects in widget coords — recomputed each
     /// paint, checked on MouseDown.
@@ -75,6 +78,7 @@ impl TitleScreen {
             children: Vec::new(),
             game,
             rgba: Vec::new(),
+            panels: Default::default(),
             hull: chrome::Hull::new(
                 Arc::new(Font::from_slice(ICON_FONT_BYTES).expect("fa.ttf parses")),
                 crate::load_default_font(),
@@ -262,7 +266,7 @@ impl Widget for TitleScreen {
         self.panel_open &= touch_mode;
         self.game.held_still = self.panel_open;
         self.game.advance(self.game.now_ms());
-        self.game.compose();
+        self.game.compose_surface(crate::smooth::accelerated(ctx));
         // Keep the loop animating — content changes every frame, so the
         // full request_draw (animation.rs: "animation ticks … must call
         // request_draw").
@@ -307,6 +311,9 @@ impl Widget for TitleScreen {
             dh,
         );
 
+        if self.game.menu.graphics == crate::settings::Graphics::Hd {
+            self.panels.paint(ctx, &self.game, layout.game);
+        }
         self.game.paint_pictures(ctx, layout.game);
 
         if let Some(r) = self.touch_layout.as_ref().filter(|_| self.panel_open) {

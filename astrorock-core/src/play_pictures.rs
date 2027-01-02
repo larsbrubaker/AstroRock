@@ -8,10 +8,8 @@
 //! through a blast. The ship is over it all. They stay on whole pixels, as the world around them
 //! does. The plates that cover the play field come after them.
 //!
-//! In HD the rocks are models among them (hd_rocks.rs), between what the
-//! composed screen has under them and what it has over them. Models cannot
-//! be let through to, so there the part of the light that shows in front is
-//! added after them instead.
+//! HD draws the flame behind solid models and depth-checked sparks over them.
+//! The software fallback keeps the legacy compositing order.
 
 use std::cell::OnceCell;
 use std::rc::Rc;
@@ -22,8 +20,14 @@ use agg_gui::draw_ctx::DrawCtx;
 use crate::assets;
 use crate::frame::Frame;
 use crate::game::{Game, Screen, SCREEN_H, SCREEN_W};
+use crate::hd_blast::{center, Blast, Effects, Targets};
+use crate::hd_fleet::Fleet;
+#[path = "hd_instruments.rs"]
+mod instruments;
+#[path = "hd_objects.rs"]
+mod objects;
 use crate::hd_rocks::{HdRocks, Rock};
-use crate::hd_ship::HdShip;
+use crate::hd_ship::{HdShip, ShipEffects};
 use crate::rect::Rect;
 use crate::sequence::{self, FrameSequence};
 use crate::settings::Graphics;
@@ -54,9 +58,12 @@ pub(crate) struct PlayPictures {
     bomber: Rc<FrameSequence>,
     fastdeath: Rc<FrameSequence>,
     /// What the harder kinds of enemy wear.
-    recolors: [[u8; 256]; 4],
+    recolors: [[u8; 256]; 8],
     made: Pictures,
     /// Read the first time it is shown: not everyone turns HD on.
+    scenery: OnceCell<Fleet>,
+    fleet: OnceCell<Fleet>,
+    blasts: OnceCell<crate::hd_blast::Blasts>,
     hd_ship: OnceCell<HdShip>,
     hd_rocks: OnceCell<HdRocks>,
 }
@@ -82,9 +89,16 @@ impl PlayPictures {
                 assets::HK3_PAL,
                 assets::BOMBER2_PAL,
                 assets::BOMBER3_PAL,
+                assets::GLOOP2_PAL,
+                assets::GLOOP3_PAL,
+                assets::SPIKEBALL2_PAL,
+                assets::SPIKEBALL3_PAL,
             ]
             .map(assets::remap_table),
             made: Pictures::default(),
+            scenery: OnceCell::new(),
+            fleet: OnceCell::new(),
+            blasts: OnceCell::new(),
             hd_ship: OnceCell::new(),
             hd_rocks: OnceCell::new(),
         }
@@ -111,23 +125,54 @@ impl Game {
             let paint = |ctx: &mut dyn DrawCtx, placed: &[Placed]| {
                 made.paint(ctx, game, &field, placed, &looks, &self.palette);
             };
+            let mut fx = Effects::default();
             let (enemies, light) = (self.enemies(), self.light());
             if let Some(rocks) = self.hd_rocks().filter(|_| self.flying().1) {
+                crate::smooth::stars(
+                    ctx,
+                    game,
+                    &field,
+                    self.stars
+                        .iter()
+                        .map(|&(x, y)| self.world.map_to_screen(x, y)),
+                );
                 let glow = |ctx: &mut dyn DrawCtx, part: f32| {
                     ctx.set_global_alpha((self.brightness() * part) as f64);
                     paint(ctx, &light);
                     ctx.set_global_alpha(self.brightness() as f64);
                 };
-                if !light.is_empty() {
+                let gpu = crate::smooth::accelerated(ctx);
+                if !gpu && !light.is_empty() {
                     glow(ctx, IN_FRONT);
-                    self.paint_over(ctx, game, &self.space, 1.0);
                 }
-                if !rocks.paint(ctx, game, &field, self.rocks_shown(), self.brightness()) {
+                let active = gpu && !light.is_empty();
+                let (bursts, mut targets) = if active {
+                    self.ignite(ctx, game, &field, rocks)
+                } else {
+                    Default::default()
+                };
+                let lights = Effects::illumination(&bursts, false);
+                self.paint_objects(ctx, game, true, active.then_some(&mut targets), lights);
+                if !rocks.paint_lit(
+                    ctx,
+                    game,
+                    &field,
+                    self.rocks_shown(),
+                    self.brightness(),
+                    lights,
+                ) {
                     paint(ctx, &self.rock_pictures());
                 }
-                self.paint_over(ctx, game, &self.under_rocks, 1.0);
-                paint(ctx, &enemies);
-                glow(ctx, 1.0 - IN_FRONT);
+                self.paint_objects(ctx, game, false, active.then_some(&mut targets), lights);
+                if active {
+                    let renderer = self.pictures.blasts.get_or_init(Default::default);
+                    fx = renderer.simulate(&bursts, &targets, false);
+                    if !renderer.sparks(ctx, game, &field, &fx, self.brightness(), false) {
+                        paint(ctx, &light);
+                    }
+                } else if !gpu {
+                    glow(ctx, 1.0 - IN_FRONT);
+                }
             } else {
                 paint(ctx, &enemies);
                 if !light.is_empty() {
@@ -138,25 +183,52 @@ impl Game {
                     ctx.set_global_alpha(self.brightness() as f64);
                 }
             }
-            if enemies.iter().any(|p| p.top < SCORE_BOTTOM as f64) {
+            if self.menu.graphics == Graphics::Hd
+                || enemies.iter().any(|p| p.top < SCORE_BOTTOM as f64)
+            {
                 self.paint_over(ctx, game, &self.under_score, 1.0);
             }
-            let placed = self.placed();
-            // The hull is the one picture that HD has a model for. The
-            // shield stays under it and the flame over it.
-            match placed.iter().position(|p| p.look == Look::Red) {
-                Some(hull) if self.menu.graphics == Graphics::Hd => {
-                    paint(ctx, &placed[..hull]);
-                    if !self.paint_hd_ship(ctx, game, &field) {
-                        paint(ctx, &placed[hull..=hull]);
-                    }
-                    paint(ctx, &placed[hull + 1..]);
+            if self.menu.graphics == Graphics::Hd && self.flying().0 {
+                let shots = &self.ship.shots[self.ship.cur_shots];
+                if shots.any_on_screen() {
+                    self.pictures.hd_ship.get_or_init(HdShip::new).paint_shots(
+                        ctx,
+                        game,
+                        &self.world,
+                        shots,
+                        &self.ship.sprite,
+                        self.ahead,
+                    );
                 }
-                _ => paint(ctx, &placed),
             }
-            for (made, plate) in self.plates.placed() {
+            let mut placed = self.placed();
+            if self.menu.graphics == Graphics::Hd {
+                if let Some(message) = placed.last_mut().filter(|p| p.look == Look::Overlay) {
+                    message.look = Look::HdOverlay;
+                }
+            }
+            // In HD one depth-tested scene replaces the whole ship stack.
+            // Keep message plates above it and fall back to every sprite
+            // together if this window has no GPU.
+            let hd = self.menu.graphics == Graphics::Hd
+                && placed.iter().any(|p| p.look == Look::Red)
+                && self.paint_hd_ship(ctx, game, &field, &fx);
+            if hd {
+                if let Some(message) = placed.last().filter(|p| p.look == Look::HdOverlay) {
+                    paint(ctx, std::slice::from_ref(message));
+                }
+            } else {
+                paint(ctx, &placed);
+            }
+            for (made, mut plate) in self.plates.placed() {
+                if self.menu.graphics == Graphics::Hd {
+                    plate.look = Look::HdOverlay;
+                }
                 made.paint(ctx, game, &field, &[plate], &looks, &self.palette);
             }
+        }
+        if self.menu.graphics == Graphics::Hd && crate::smooth::accelerated(ctx) {
+            instruments::icons(self, ctx, game);
         }
         ctx.restore();
     }
@@ -198,6 +270,10 @@ impl Game {
 
     /// What turns on the start screen's monitor.
     fn paint_showcase(&self, ctx: &mut dyn DrawCtx, game: (f64, f64, f64, f64)) {
+        if self.menu.graphics == Graphics::Hd {
+            self.paint_monitor(ctx, game);
+            return;
+        }
         let monitor = &self.menu.showcase;
         if let Some((subject, seen)) = monitor.turning(self.ahead) {
             let screen = Rect::new(0, 0, SCREEN_W, SCREEN_H);
@@ -215,6 +291,7 @@ impl Game {
         ctx: &mut dyn DrawCtx,
         game: (f64, f64, f64, f64),
         field: &Rect,
+        fx: &Effects,
     ) -> bool {
         let ship = &self.ship.sprite;
         let (x, y) = self
@@ -224,7 +301,30 @@ impl Game {
         let model = self.pictures.hd_ship.get_or_init(HdShip::new);
         ctx.save();
         clip_to(ctx, game, field);
-        let drawn = model.paint(ctx, game, (x as f64, y as f64), heading, self.brightness());
+        let thrust = self.ship.thrusting.then_some(self.ship.cur_thrust);
+        // Charge falls by one per active beat. Interpolate that same
+        // clock between beats, with one wave per second.
+        let shield_phase = self.ship.shield_on.then_some(
+            (self.ahead - self.ship.num_shields as f32) / crate::heartbeat::BEATS_PER_SECOND as f32,
+        );
+        let shot = self.ship.shots[self.ship.cur_shots]
+            .live_launches()
+            .min_by_key(|(_, age, _, _)| *age)
+            .map(|(_, age, _, tier)| (tier, age as f32 + self.ahead));
+        let drawn = model.paint_pose(
+            ctx,
+            game,
+            (x as f64, y as f64),
+            heading,
+            self.brightness(),
+            ShipEffects {
+                thrust,
+                shield_phase,
+                shot,
+            },
+            glam::Mat4::IDENTITY,
+            fx.ship(center(x as f32, y as f32), 1.),
+        );
         ctx.restore();
         drawn
     }
@@ -435,8 +535,9 @@ mod tests {
     }
 
     #[test]
-    fn without_a_gpu_hd_still_shows_the_ship() {
+    fn without_a_gpu_hd_still_shows_the_ship_and_effects() {
         let mut g = alone();
+        g.ship.shield_on = true;
         g.ship.thrusting = true;
         let black = agg_gui::Color::rgba(0.0, 0.0, 0.0, 1.0);
         let seen = |g: &Game| {

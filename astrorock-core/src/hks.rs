@@ -340,7 +340,7 @@ impl Hks {
     /// What they shoot. The window draws them (play_pictures.rs).
     ///
     /// `HKsDraw` (+ the type-4 LocalRand palette flicker).
-    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
+    pub(crate) fn choose_colors(&mut self, local_rand: &mut Rand) {
         if self.cur_type == 4 {
             for i in 0..MAX_HKS {
                 self.pool[i].blit = match local_rand.rand(3) {
@@ -350,6 +350,10 @@ impl Hks {
                 };
             }
         }
+    }
+
+    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
+        self.choose_colors(local_rand);
         for shots in &self.shots {
             shots.draw(world, screen);
         }

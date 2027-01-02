@@ -350,7 +350,7 @@ impl SpikeBalls {
     }
 
     /// `SpikeBallsDraw` (+ type-4 LocalRand flicker).
-    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
+    pub(crate) fn choose_colors(&mut self, local_rand: &mut Rand) {
         if self.cur_type == 4 {
             for i in 0..MAX_SPIKEBALLS {
                 self.pool[i].blit = match local_rand.rand(3) {
@@ -360,6 +360,10 @@ impl SpikeBalls {
                 };
             }
         }
+    }
+
+    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, local_rand: &mut Rand) {
+        self.choose_colors(local_rand);
         if self.num_spikeballs != 0 {
             for s in &self.pool {
                 s.draw(world, screen);
@@ -386,6 +390,19 @@ impl SpikeBalls {
         let half = (self.explo_dist / 2) as i32;
         let (x, y) = (self.pool[i].x_pos as i32, self.pool[i].y_pos as i32);
         Some(Rect::new(x - half, y - half, x + half, y + half))
+    }
+
+    /// Interpolate only along the segment already chosen by the simulation.
+    /// A roll ending at 60 does not imply that the next beat opens the shell.
+    pub(crate) fn hd_frame(&self, i: usize, ahead: f32) -> f32 {
+        let s = &self.pool[i];
+        let frame = s.cur_frame + s.frame_advance * ahead;
+        match self.attacking[i] {
+            Attack::None if s.cur_frame % 20. == 0. => s.cur_frame,
+            Attack::None => frame.clamp(0., 60.),
+            Attack::Charging => 69.,
+            Attack::Close | Attack::Open => frame.clamp(60., 69.),
+        }
     }
 
     /// Whether ball `i` takes full damage: only while it is open.
@@ -487,6 +504,31 @@ mod tests {
         // A 40-damage shot against a closed ball chips only 40>>5 = 1.
         sb.damage(idx, 40, &mut nr, &w, &mut ex, &mut ev);
         assert_eq!(sb.pool[idx].hp, hp - 1);
+    }
+
+    #[test]
+    fn hd_rolls_reverse_and_stop_at_the_attack_boundaries() {
+        let mut sb = SpikeBalls::new();
+        for start in [0., 20., 40.] {
+            for direction in [-1., 1.] {
+                sb.pool[0].frame_advance = direction;
+                sb.pool[0].cur_frame = start + 8.;
+                assert_eq!(sb.hd_frame(0, 0.5), start + 8. + 0.5 * direction);
+                sb.pool[0].cur_frame = start + 20.;
+                assert_eq!(sb.hd_frame(0, 0.5), start + 20.);
+            }
+        }
+        sb.attacking[0] = Attack::Open;
+        assert_eq!(sb.hd_frame(0, 0.5), 60.5);
+        sb.pool[0].cur_frame = 69.;
+        assert_eq!(sb.hd_frame(0, 0.5), 69.);
+        sb.attacking[0] = Attack::Charging;
+        assert_eq!(sb.hd_frame(0, 0.5), 69.);
+        sb.attacking[0] = Attack::Close;
+        sb.pool[0].frame_advance = -1.;
+        assert_eq!(sb.hd_frame(0, 0.5), 68.5);
+        sb.pool[0].cur_frame = 60.;
+        assert_eq!(sb.hd_frame(0, 0.5), 60.);
     }
 
     #[test]

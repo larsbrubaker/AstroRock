@@ -41,6 +41,13 @@ impl Game {
 
     /// Compose one frame into the indexed back buffer (`DrawFrame`).
     pub fn compose(&mut self) {
+        self.compose_surface(false);
+    }
+
+    /// The accelerated window supplies high resolution status icons. An
+    /// indexed capture or a CPU window needs the originals in the frame.
+    pub(crate) fn compose_surface(&mut self, gpu: bool) {
+        let hd_icons = gpu && self.menu.graphics == Graphics::Hd;
         self.show_plates();
         // The start screen replaces the whole 640x480 (own palette).
         if self.state == Screen::Menu {
@@ -50,7 +57,11 @@ impl Game {
 
         if self.state == Screen::Traditional {
             if let Some(run) = &self.traditional {
-                run.draw(&mut self.screen);
+                run.draw_backdrop(
+                    &mut self.screen,
+                    self.menu.graphics == Graphics::Hd,
+                    hd_icons,
+                );
                 return;
             }
         }
@@ -73,43 +84,49 @@ impl Game {
         // ("a cheep hack so that I don't get a frame of the
         // intermission screen when there is no bonus to count").
         if !tally {
-            for &(x, y) in &self.stars {
-                self.world.pset(&mut self.screen, x, y, 15);
-            }
-            // `pSpeakerSprite->Draw` — after the stars, before the goodies.
-            self.speaker.sprite.draw(&self.world, &mut self.screen);
+            let hd = self.menu.graphics == Graphics::Hd;
             self.space.clear();
-            if self.explosions.iter().any(|s| s.visible) {
-                self.space.extend_from_slice(&self.screen.bits);
-            }
-            self.goodies.draw(&self.world, &mut self.screen);
-            self.under_rocks.clear();
-            if self.menu.graphics == Graphics::Hd {
-                self.under_rocks.extend_from_slice(&self.screen.bits);
-            } else {
+            if !hd {
+                for &(x, y) in &self.stars {
+                    self.world.pset(&mut self.screen, x, y, 15);
+                }
+                self.speaker.sprite.draw(&self.world, &mut self.screen);
+                if self.explosions.iter().any(|s| s.visible) {
+                    self.space.extend_from_slice(&self.screen.bits);
+                }
+                self.goodies.draw(&self.world, &mut self.screen);
                 self.rocks.draw(&self.world, &mut self.screen);
             }
-            self.gloops
-                .draw(&self.world, &mut self.screen, &mut self.local_rand);
-            self.hks
-                .draw(&self.world, &mut self.screen, &mut self.local_rand);
-            self.bombers
-                .draw(&self.world, &mut self.screen, &mut self.local_rand);
-            self.spikeballs
-                .draw(&self.world, &mut self.screen, &mut self.local_rand);
+            if hd {
+                // Keep every palette roll even when models replace sprites.
+                self.gloops.choose_colors(&mut self.local_rand);
+                self.hks.choose_colors(&mut self.local_rand);
+                self.bombers.choose_colors(&mut self.local_rand);
+                self.spikeballs.choose_colors(&mut self.local_rand);
+            } else {
+                self.gloops
+                    .draw(&self.world, &mut self.screen, &mut self.local_rand);
+                self.hks
+                    .draw(&self.world, &mut self.screen, &mut self.local_rand);
+                self.bombers
+                    .draw(&self.world, &mut self.screen, &mut self.local_rand);
+                self.spikeballs
+                    .draw(&self.world, &mut self.screen, &mut self.local_rand);
+            }
             self.spawnfx.draw(
                 &self.world,
                 &mut self.screen,
                 &mut self.radar,
                 &mut self.local_rand,
                 &self.fades,
+                hd,
             );
         }
 
         // The score is printed over the play field, and the enemies go
         // between the two.
         self.under_score.clear();
-        if !self.enemies().is_empty() {
+        if self.menu.graphics == Graphics::Hd || !self.enemies().is_empty() {
             let band = (SCORE_BOTTOM * SCREEN_W) as usize;
             self.under_score
                 .extend_from_slice(&self.screen.bits[..band]);
@@ -119,22 +136,34 @@ impl Game {
             Screen::Menu | Screen::Traditional => {}
             Screen::Demo => {
                 // `STATE_PLAYINGDEMO` draws the full play field.
-                self.ship.draw(&self.world, &mut self.screen);
+                self.ship.draw(
+                    &self.world,
+                    &mut self.screen,
+                    self.menu.graphics == Graphics::Hd,
+                );
                 self.statbar
-                    .draw(&mut self.screen, &self.ship, self.level as u32);
+                    .draw_mode(&mut self.screen, &self.ship, self.level as u32, hd_icons);
                 self.draw_radar();
             }
             Screen::Playing => {
-                self.ship.draw(&self.world, &mut self.screen);
+                self.ship.draw(
+                    &self.world,
+                    &mut self.screen,
+                    self.menu.graphics == Graphics::Hd,
+                );
                 // `DrawStats` runs last in DrawPlayField; the radar
                 // draws after it, onto the bar (`RadarDraw(255,395)`).
                 self.statbar
-                    .draw(&mut self.screen, &self.ship, self.level as u32);
+                    .draw_mode(&mut self.screen, &self.ship, self.level as u32, hd_icons);
                 self.draw_radar();
             }
             Screen::Intermission => {
                 if iris {
-                    self.ship.draw(&self.world, &mut self.screen);
+                    self.ship.draw(
+                        &self.world,
+                        &mut self.screen,
+                        self.menu.graphics == Graphics::Hd,
+                    );
                     // `pScreen->Box(&InterBox, 184)`.
                     let rect = self.inter.shrink_rect(&on_screen);
                     self.screen.box_outline(&rect, 184);
@@ -142,12 +171,12 @@ impl Game {
                     self.inter.draw(&mut self.screen);
                 }
                 self.statbar
-                    .draw(&mut self.screen, &self.ship, self.level as u32);
+                    .draw_mode(&mut self.screen, &self.ship, self.level as u32, hd_icons);
                 self.draw_radar();
             }
             Screen::GameOver => {
                 self.statbar
-                    .draw(&mut self.screen, &self.ship, self.level as u32);
+                    .draw_mode(&mut self.screen, &self.ship, self.level as u32, hd_icons);
                 self.draw_radar();
             }
         }

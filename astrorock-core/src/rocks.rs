@@ -293,7 +293,7 @@ impl Rocks {
                 }
                 i += 1;
             }
-            explosions.explo_sprite(&mut self.big[index], world, events);
+            explosions.explo_rock(&mut self.big[index], world, events);
             BIG_SCORE_ADD
         } else {
             sprite.hp -= damage;
@@ -338,7 +338,7 @@ impl Rocks {
                 }
                 i += 1;
             }
-            explosions.explo_sprite(&mut self.med[index], world, events);
+            explosions.explo_rock(&mut self.med[index], world, events);
             MED_SCORE_ADD
         } else {
             sprite.hp -= damage;
@@ -366,7 +366,7 @@ impl Rocks {
             self.num_lit -= 1;
             let (x, y, xd, yd) = (sprite.x_pos, sprite.y_pos, sprite.x_delta, sprite.y_delta);
             goodies.add_goody(x, y, xd, yd, net_rand);
-            explosions.explo_sprite(&mut self.lit[index], world, events);
+            explosions.explo_rock(&mut self.lit[index], world, events);
             LIT_SCORE_ADD
         } else {
             sprite.hp -= damage;

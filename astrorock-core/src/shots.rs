@@ -16,6 +16,7 @@ use crate::sequence::FrameSequence;
 use crate::sprite::Sprite;
 use crate::virtual_frame::VirtualFrame;
 
+pub(crate) const SPAWN_LEAD: f32 = 1.3;
 const SHOT_SPEED: i32 = 9;
 const SHOT_DURATION: u32 = 30;
 
@@ -30,9 +31,17 @@ pub enum ShotTier {
     Hk,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Launch {
+    pub heading: f32,
+    pub velocity: glam::Vec2,
+    pub spread: i32,
+}
+
 pub struct Shots {
     pool: Vec<Sprite>,
     counters: Vec<u32>,
+    launches: Vec<Launch>,
     pub damage: u32,
     tier: ShotTier,
 }
@@ -50,6 +59,7 @@ impl Shots {
         Self {
             pool,
             counters: vec![0; max_shots],
+            launches: vec![Launch::default(); max_shots],
             damage: 0,
             tier,
         }
@@ -107,6 +117,13 @@ impl Shots {
         self.pool.iter().any(|s| s.visible)
     }
 
+    pub(crate) fn live_launches(&self) -> impl Iterator<Item = (&Sprite, u32, Launch, ShotTier)> {
+        self.pool.iter().enumerate().filter_map(|(i, s)| {
+            s.visible
+                .then_some((s, self.counters[i], self.launches[i], self.tier))
+        })
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Sprite> {
         self.pool.iter()
     }
@@ -138,11 +155,12 @@ impl Shots {
         self.pool[index].visible = false;
     }
 
-    /// `fire` — one bullet at `angle` degrees from the shooter's state.
-    fn fire_one(&mut self, who: &Sprite, mut angle: i32, events: &mut Events) -> bool {
+    /// `fire` — one bullet at `spread` degrees from the shooter's state.
+    fn fire_one(&mut self, who: &Sprite, spread: i32, events: &mut Events) -> bool {
         let (who_x, who_y, who_xd, who_yd) = (who.x_pos, who.y_pos, who.x_delta, who.y_delta);
         for i in 0..self.pool.len() {
             if !self.pool[i].visible {
+                let mut angle = (who.cur_frame * (360.0f32 / 32.0f32)) as i32 + spread;
                 if angle < 0 {
                     angle += 360;
                 }
@@ -152,8 +170,13 @@ impl Shots {
                 let mut xadd = fixed_trig::sin_d(angle as u32) * SHOT_SPEED as f32;
                 let mut yadd = -(fixed_trig::cos_d(angle as u32) * SHOT_SPEED as f32);
                 let s = &mut self.pool[i];
-                s.x_pos = who_x + 1.3f32 * xadd;
-                s.y_pos = who_y + 1.3f32 * yadd;
+                s.x_pos = who_x + SPAWN_LEAD * xadd;
+                s.y_pos = who_y + SPAWN_LEAD * yadd;
+                self.launches[i] = Launch {
+                    heading: who.cur_frame,
+                    velocity: glam::Vec2::new(xadd, yadd),
+                    spread,
+                };
                 xadd += who_xd;
                 yadd += who_yd;
                 s.x_delta = xadd;
@@ -172,12 +195,11 @@ impl Shots {
     /// `CShotsFire` — main shot plus optional ±15° spread pair. The
     /// shooter's facing comes from its CurFrame (32 rotation frames).
     pub fn fire(&mut self, who: &Sprite, spread: bool, events: &mut Events) -> bool {
-        let angle = (who.cur_frame * (360.0f32 / 32.0f32)) as i32;
-        let mut result = self.fire_one(who, angle, events);
+        let mut result = self.fire_one(who, 0, events);
         if spread {
-            result = self.fire_one(who, angle - 15, events);
+            result = self.fire_one(who, -15, events);
             if result {
-                result = self.fire_one(who, angle + 15, events);
+                result = self.fire_one(who, 15, events);
             }
         }
         result
@@ -213,8 +235,10 @@ mod tests {
     fn fire_up_moves_negative_y_plus_momentum() {
         let mut sh = shots();
         let mut ev = Events::new();
+        assert_eq!(sh.live_launches().map(|(_, age, _, _)| age).min(), None);
         // Frame 0 = facing up (angle 0): sin 0, -cos = -1.
         assert!(sh.fire(&shooter(1000.0, 500.0, 2.0, 0.5, 0.0), false, &mut ev));
+        assert_eq!(sh.live_launches().map(|(_, age, _, _)| age).min(), Some(0));
         let s = sh.iter().find(|s| s.visible).unwrap();
         assert_eq!(s.x_delta, 2.0); // 0*9 + shooter 2.0
         assert_eq!(s.y_delta, -9.0 + 0.5);

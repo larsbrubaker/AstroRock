@@ -143,6 +143,7 @@ impl Traditional {
         sprite.y_delta = -fixed_trig::cos_d(angle) * SAUCER_SHOT_SPEED;
         self.saucer_shots.push(Shot {
             sprite,
+            heading: angle as f32 * 32.0 / 360.0,
             life: SHOT_LIFE,
         });
         events.push(GameEvent::SfxShotFire { tier: ShotTier::Hk });

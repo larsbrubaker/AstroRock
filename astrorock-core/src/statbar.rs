@@ -80,6 +80,7 @@ impl StatBar {
     #[allow(clippy::too_many_arguments)]
     fn print_stat(
         &self,
+        hd: bool,
         screen: &mut Frame,
         top: i32,
         num: u32,
@@ -95,7 +96,9 @@ impl StatBar {
         let text = format!("{num:3}");
         self.stat_font
             .print(screen, x, y + top, &text, Justify::Left, BlitMode::Normal);
-        screen.blit(icon, &icon.bounds(), x2, y2 + top, BlitMode::Transparent0);
+        if !hd {
+            screen.blit(icon, &icon.bounds(), x2, y2 + top, BlitMode::Transparent0);
+        }
     }
 
     /// A meter: transparent backdrop, then the fill clipped to `value`
@@ -113,6 +116,16 @@ impl StatBar {
     /// deferred with networking). The radar is drawn separately by the
     /// caller at (255, 395), after this, exactly like the original.
     pub fn draw(&self, screen: &mut Frame, ship: &PlayerShip, cur_level: u32) {
+        self.draw_mode(screen, ship, cur_level, false);
+    }
+
+    pub(crate) fn draw_mode(
+        &self,
+        screen: &mut Frame,
+        ship: &PlayerShip,
+        cur_level: u32,
+        hd: bool,
+    ) {
         let top = screen.height - self.bar.height;
         screen.blit(&self.bar, &self.bar.bounds(), 0, top, BlitMode::Normal);
 
@@ -126,6 +139,7 @@ impl StatBar {
         );
 
         self.print_stat(
+            hd,
             screen,
             top,
             ship.num_super_shots,
@@ -136,6 +150,7 @@ impl StatBar {
             43,
         );
         self.print_stat(
+            hd,
             screen,
             top,
             ship.num_power_shots,
@@ -145,9 +160,30 @@ impl StatBar {
             497,
             32,
         );
-        self.print_stat(screen, top, ship.num_bombs, 565, 33, &self.bomb, 568, 43);
-        self.print_stat(screen, top, ship.num_rapids, 479, 55, &self.rapid, 488, 66);
         self.print_stat(
+            hd,
+            screen,
+            top,
+            ship.num_bombs,
+            565,
+            33,
+            &self.bomb,
+            568,
+            43,
+        );
+        self.print_stat(
+            hd,
+            screen,
+            top,
+            ship.num_rapids,
+            479,
+            55,
+            &self.rapid,
+            488,
+            66,
+        );
+        self.print_stat(
+            hd,
             screen,
             top,
             ship.num_spreads,
@@ -186,7 +222,7 @@ impl StatBar {
         );
 
         // Extra ships: NumShips-1 recolored icons from x=140.
-        if ship.num_ships >= 2 {
+        if !hd && ship.num_ships >= 2 {
             for i in 0..(ship.num_ships - 1) as i32 {
                 screen.blit(
                     &self.lives,

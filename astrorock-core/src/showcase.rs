@@ -32,6 +32,13 @@ const TYPE_SPIKEBALL: usize = 2;
 /// The ship, bomber, hunter-killer and kamikaze: 32 pictures of one turn.
 const TYPES_TURNING: [usize; 4] = [0, 3, 4, 5];
 
+pub(crate) struct Presentation {
+    pub frame: f32,
+    pub pitch: f32,
+    pub roll: f32,
+    pub scale: f32,
+}
+
 pub(crate) struct Showcase {
     seqs: Vec<Rc<FrameSequence>>,
     statics: [Frame; 3],
@@ -39,6 +46,7 @@ pub(crate) struct Showcase {
     pub(crate) pause: i32,
     cur_frame: f32,
     spike_dir: f32,
+    visits: [u32; 15],
     pub(crate) cur_fade: usize,
     /// Copies of `seqs`, in the start screen's own colors.
     pub(crate) made: Pictures,
@@ -76,6 +84,7 @@ impl Showcase {
             pause: SWITCH_PAUSE,
             cur_frame: 0.0,
             spike_dir: 1.0,
+            visits: [0; 15],
             cur_fade: 0,
             made: Pictures::default(),
         }
@@ -132,6 +141,7 @@ impl Showcase {
         }
 
         if self.pause == 0 {
+            self.visits[self.cur] = self.visits[self.cur].wrapping_add(1);
             events.push(GameEvent::SfxStatic);
         }
 
@@ -163,6 +173,78 @@ impl Showcase {
         Some((placed.turned(turn), seen))
     }
 
+    fn presentation(&self, beats: f32) -> Presentation {
+        use std::f32::consts::TAU;
+        let reverse = self.visits[self.cur].is_multiple_of(2);
+        let sign = if reverse { -1. } else { 1. };
+        let t = beats / (SWITCH_PAUSE - NUM_STATIC_UPDATES + 1) as f32;
+        let a = TAU * t;
+        let sweep = t - 0.074 * a.sin();
+        let turn = sign * 32. * sweep;
+        let bank = sign * (a * 1.5).sin();
+        let lift = (a * 0.73).cos();
+        let (frame, pitch, roll, size) = match self.cur {
+            0 => (16. + turn, 0.32 * lift, 0.38 * bank, 1.27),
+            1 => (beats * 0.19, 0., 0., 1.52),
+            2 => {
+                // Let each pair of hemispheres finish before changing axis.
+                let step = beats / 43.;
+                let axis = (step.floor() + if reverse { 1. } else { 0. }) % 3.;
+                let forward = (step.floor() % 2. == 0.) != reverse;
+                (
+                    axis * 20.
+                        + 19.
+                            * if forward {
+                                step.fract()
+                            } else {
+                                1. - step.fract()
+                            },
+                    0.17 * lift,
+                    0.16 * bank,
+                    1.43,
+                )
+            }
+            3 => (14. + turn, 0.38 * lift, 0.36 * bank, 1.36),
+            4 => (18. + turn, 0.42 * lift, 0.52 * bank, 1.51),
+            5 => (16. + turn, 0.37 * bank, 0.48 * lift, 1.42),
+            6 => (turn * 0.71, 0., 0., 1.),
+            // Hold the detailed face longer and bring the neck upright.
+            7 => (
+                sign * 30. * (t - 0.102 * a.sin() - 0.022 * (2. * a).sin()),
+                0.11 * lift,
+                0.34 * bank,
+                1.48,
+            ),
+            8 => (beats * 0.15, 0., 0., 1.83),
+            9 => (beats * 0.29, 0.28 * lift, 0.22 * bank, 1.88),
+            10 => (beats * 0.25, 0.23 * bank, 0.32 * lift, 1.88),
+            11 => (sign * 30. * sweep, 0.35 * lift, 0.4 * bank, 1.99),
+            12 | 13 => (sign * 30. * sweep, 0.21 * lift, 0.35 * bank, 1.93),
+            _ => (16. + turn, 0.34 * lift, 0.33 * bank, 1.68),
+        };
+        Presentation {
+            frame,
+            pitch,
+            roll,
+            scale: size * (0.96 - 0.06 * (0.82 * a).cos()),
+        }
+    }
+
+    pub(crate) fn hd_subject(&self, ahead: f32) -> Option<(Placed<'_>, Presentation, f32)> {
+        if self.pause < NUM_STATIC_UPDATES {
+            return None;
+        }
+        let seq = &self.seqs[self.cur];
+        // Independent of the persistent sprite clock. Help can stay on
+        // one subject indefinitely. Alternate approaches on repeat visits.
+        let beats = (self.pause - NUM_STATIC_UPDATES) as f32 + ahead;
+        let frame = self.presentation(beats);
+        let art = &seq.frames[self.cur_frame as usize % seq.frames.len()];
+        let picture = Placed::at(art, Look::Plain, 1.0, BADGUY_X as f64, BADGUY_Y as f64);
+        let seen = 1.0 - self.cur_fade as f32 / (NUM_FADES - 1) as f32;
+        Some((picture, frame, seen))
+    }
+
     /// `DrawBadGuyScreen`, less what [`Self::turning`] gives the window.
     pub(crate) fn draw(&self, screen: &mut Frame, fades: &FadeBlits) {
         if self.turning(1.0).is_some() {
@@ -190,6 +272,33 @@ impl Showcase {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_keeps_animating_after_the_menu_switch_time() {
+        let mut monitor = Showcase::new();
+        let (mut rand, mut events) = (Rand::new(), Events::new());
+        for subject in 0..monitor.seqs.len() {
+            monitor.switch_to(subject);
+            assert!(monitor.hd_subject(0.).is_none());
+            for _ in 0..SWITCH_PAUSE * 3 {
+                let end = monitor.hd_subject(1.);
+                let end = end.map(|(_, p, _)| [p.frame, p.pitch, p.roll, p.scale]);
+                monitor.update(&mut rand, &mut events, false);
+                if let Some(end) = end {
+                    let (_, p, _) = monitor.hd_subject(0.).unwrap();
+                    assert_eq!(end, [p.frame, p.pitch, p.roll, p.scale]);
+                    if subject == TYPE_SPIKEBALL {
+                        assert!((0.0..=60.).contains(&p.frame));
+                    }
+                }
+            }
+            assert_eq!(monitor.cur, subject);
+            assert_ne!(
+                monitor.hd_subject(0.).unwrap().1.frame,
+                monitor.hd_subject(1.).unwrap().1.frame
+            );
+        }
+    }
 
     #[test]
     fn what_turns_is_drawn_between_its_pictures() {

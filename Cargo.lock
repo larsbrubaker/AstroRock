@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -430,12 +430,13 @@ dependencies = [
  "png 0.17.16",
  "serde",
  "serde_json",
+ "tinybvh-rust",
  "web-time",
 ]
 
 [[package]]
 name = "astrorock-native"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "agg-gui",
  "agg-gui-shell",
@@ -447,7 +448,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-tools"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -456,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "astrorock-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "agg-gui",
  "agg-gui-web-shell",
@@ -4611,6 +4612,12 @@ dependencies = [
  "bytemuck",
  "strict-num",
 ]
+
+[[package]]
+name = "tinybvh-rust"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b1a9fb707a971ad2bd77ef08bca680f7e26b5cb3c4c373a78d2155f11c38be0"
 
 [[package]]
 name = "tinystr"

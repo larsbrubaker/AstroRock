@@ -18,7 +18,18 @@ use crate::virtual_frame::VirtualFrame;
 
 const MAX_EXPLOSIONS: usize = 15;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BlastKind {
+    #[default]
+    Impact,
+    Ship,
+    Rock,
+}
+
 pub struct Explosions {
+    // Render-only data. The pool slot determines lifetime, never the victim type.
+    visuals: [(BlastKind, u32); MAX_EXPLOSIONS],
+    serial: u32,
     pool: Vec<Sprite>,
     /// Per-slot animation lifetime (`SetDuration(NumFrames - 1)`).
     durations: Vec<u32>,
@@ -41,17 +52,25 @@ impl Explosions {
             pool.push(s);
         }
         Self {
+            visuals: Default::default(),
+            serial: 0,
             pool,
             durations,
             counters: vec![0; MAX_EXPLOSIONS],
         }
     }
 
-    /// `CExplo::SetVisible` — restart animation state on (de)activation.
-    fn set_visible(&mut self, slot: usize, vis: bool) {
+    /// `CExplo::SetVisible` — restart animation state on activation.
+    fn activate(&mut self, slot: usize, kind: BlastKind) {
+        self.serial = self.serial.wrapping_add(1);
+        self.visuals[slot] = (kind, self.serial);
         self.counters[slot] = 0;
         self.pool[slot].cur_frame = 0.0;
-        self.pool[slot].visible = vis;
+        self.pool[slot].visible = true;
+    }
+
+    pub(crate) fn visual(&self, slot: usize) -> (BlastKind, u32) {
+        self.visuals[slot]
     }
 
     /// `ExplosionsReset`.
@@ -103,7 +122,7 @@ impl Explosions {
         events.push(GameEvent::SfxMedExplosion { pan });
         for i in 1..MAX_EXPLOSIONS {
             if !self.pool[i].visible {
-                self.set_visible(i, true);
+                self.activate(i, BlastKind::Impact);
                 self.pool[i].x_pos = x as f32;
                 self.pool[i].y_pos = y as f32;
                 return;
@@ -123,7 +142,7 @@ impl Explosions {
         events.push(GameEvent::SfxMedExplosion { pan });
         for i in 1..MAX_EXPLOSIONS {
             if !self.pool[i].visible {
-                self.set_visible(i, true);
+                self.activate(i, BlastKind::Impact);
                 self.pool[i].x_pos = x_pos;
                 self.pool[i].y_pos = y_pos;
                 return;
@@ -134,6 +153,34 @@ impl Explosions {
     /// `ExploSprite` — hide the victim, big-explosion sound, claim a
     /// slot with the original's even-slots-only double-increment scan.
     pub fn explo_sprite(&mut self, victim: &mut Sprite, world: &VirtualFrame, events: &mut Events) {
+        self.destroy(victim, world, events, BlastKind::Ship);
+    }
+
+    pub(crate) fn explo_rock(
+        &mut self,
+        victim: &mut Sprite,
+        world: &VirtualFrame,
+        events: &mut Events,
+    ) {
+        self.destroy(victim, world, events, BlastKind::Rock);
+    }
+
+    pub(crate) fn explo_projectile(
+        &mut self,
+        victim: &mut Sprite,
+        world: &VirtualFrame,
+        events: &mut Events,
+    ) {
+        self.destroy(victim, world, events, BlastKind::Impact);
+    }
+
+    fn destroy(
+        &mut self,
+        victim: &mut Sprite,
+        world: &VirtualFrame,
+        events: &mut Events,
+        kind: BlastKind,
+    ) {
         victim.visible = false;
         let (pan, _) = world.pos_rel_center(victim.x_pos as i32, 0);
         events.push(GameEvent::SfxBigExplosion { pan });
@@ -141,7 +188,7 @@ impl Explosions {
         let mut i = 0usize;
         loop {
             if !self.pool[i].visible {
-                self.set_visible(i, true);
+                self.activate(i, kind);
                 self.pool[i].x_pos = victim.x_pos;
                 self.pool[i].y_pos = victim.y_pos;
                 return;
@@ -172,6 +219,22 @@ mod tests {
     }
 
     #[test]
+    fn visual_follows_victim_and_changes_on_slot_reuse() {
+        let (mut ex, world, mut events, _) = setup();
+        let mut victim = Sprite::new();
+        ex.explo_rock(&mut victim, &world, &mut events);
+        let first = ex.visual(0);
+        ex.explo_sprite(&mut victim, &world, &mut events);
+        ex.play_shot_hit_at(0., 0., &world, &mut events);
+        assert_eq!(first.0, BlastKind::Rock);
+        assert_eq!(ex.visual(2).0, BlastKind::Ship);
+        assert_eq!(ex.visual(1).0, BlastKind::Impact);
+        ex.reset();
+        ex.explo_rock(&mut victim, &world, &mut events);
+        assert_ne!(first, ex.visual(0));
+    }
+
+    #[test]
     fn explosion_animates_then_hides() {
         let (mut ex, world, mut events, mut rand) = setup();
         ex.play_explo(100, 100, &world, &mut events);
@@ -193,8 +256,7 @@ mod tests {
         let (mut ex, world, mut events, _) = setup();
         // Occupy slot 0 so the scan must skip to slot 2 (1 is skipped
         // by the double increment).
-        ex.set_visible(0, true);
-        ex.set_visible(1, false);
+        ex.activate(0, BlastKind::Impact);
 
         let mut victim = Sprite::new();
         victim.set_sequence(sequence::ast_big());

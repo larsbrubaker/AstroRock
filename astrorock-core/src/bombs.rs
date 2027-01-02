@@ -135,7 +135,7 @@ impl Bombs {
         let bomb = &mut self.pool[index];
         if damage >= bomb.hp {
             bomb.hp = 0;
-            explosions.explo_sprite(&mut self.pool[index], world, events);
+            explosions.explo_projectile(&mut self.pool[index], world, events);
         } else {
             bomb.hp -= damage;
         }

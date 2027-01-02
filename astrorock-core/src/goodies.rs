@@ -186,6 +186,27 @@ impl Goodies {
         }
     }
 
+    pub(crate) fn artwork(&self) -> impl Iterator<Item = (crate::hd_fleet::Kind, &Sprite)> {
+        use crate::hd_fleet::Kind::*;
+        [
+            (SHIELD, Shield),
+            (RAPID, Rapid),
+            (HEALTH, Guitar),
+            (GUN1, Power),
+            (GUN2, Super),
+            (SPREAD, Spread),
+            (FREEMAN, Life),
+            (BOMB, Razor),
+        ]
+        .into_iter()
+        .flat_map(move |(index, kind)| {
+            self.pools[index]
+                .iter()
+                .filter(|s| s.visible)
+                .map(move |s| (kind, s))
+        })
+    }
+
     /// The goodies in play, for the computer pilot.
     /// Each comes with which one it is, the same from beat to beat.
     pub(crate) fn in_play(&self) -> impl Iterator<Item = (usize, &Sprite)> {

@@ -1,6 +1,9 @@
 """Builds the HD ship, assets/models/ship.glb, from art/ship/fit.json.
 
-    Blender -b --factory-startup -P art/ship/build_ship.py [-- --size 1024]
+    Blender -b --factory-startup -P art/ship/build_ship.py [-- --size 1024 --save-source]
+
+--save-source writes the separate editable parts to ship.blend. To bake
+manual edits, open that file with Blender and run this script with -- --from-scene.
 
 The sizes come from fit.json, which fit_ship.py fits to the 32 pictures of
 1997; what the pictures are too small to show (the intake's grille, the
@@ -127,8 +130,11 @@ def hull(mat):
         along([F[f"{c}{k}"] for k in range(7)], ys) for c in ("hx", "hz", "hc")
     )
     loops = [oval(0, y, c, a, b, 48, 2.15) for y, a, b, c in zip(ys, rx, rz, zc)]
-    a, b, c = rx[-1] * 1.06, rz[-1] * 1.22, zc[-1]
-    loops[-1] = oval(0, ys[-1], c, a, b, 48, 2.15)
+    a, b, c = rx[-1] * 1.22, rz[-1] * 0.91, zc[-1]
+    # Blend the wide, shallow oval into both shoulders of the nose.
+    for i in range(-9, 0):
+        t = (i + 10) / 9
+        loops[i] = oval(0, ys[i], zc[i], rx[i] + t * (a - rx[-1]), rz[i] + t * (b - rz[-1]))
 
     def raked(points, y0=17.5):
         """Leans the mouth back, as the box art has it, so that it opens
@@ -136,7 +142,7 @@ def hull(mat):
         out = []
         for x, y, z in points:
             w = min(1.0, max(0.0, (y - y0) / (lip - 0.45 - y0)))
-            out.append((x, y - 0.95 * w * w * (3 - 2 * w) * (z - c + 0.5 * b) / b, z))
+            out.append((x, y - 0.69 * w * w * (3 - 2 * w) * (z - c + 0.5 * b) / b, z))
         return out
 
     loops = [raked(ring) for ring in loops]
@@ -153,31 +159,19 @@ def hull(mat):
     loops = [raked(oval(0, lip - d, c, a * w, b * h, 48, 2.15)) for d, w, h in throat]
     rings("throat", loops, mat["intake"], (False, True))
 
-    # The box art's grille: chrome teeth hanging from the upper lip, over
-    # the round ends of a bank of tubes.
-    def lean(x, y, z):
-        return raked([(x, y, z)])[0]
-
-    for k in range(13):
-        x = (k - 6) / 6 * a * 0.90
-        top = b * (max(0.0, 1 - abs(x / a) ** 2.15)) ** (1 / 2.15)
-        high, low = c + top * 0.98, c + top * 0.12
+    # A single row of polished vertical ribs across a recessed black oval.
+    # Follow the rake of the opening at both ends of every rib.
+    for k in range(-5, 6):
+        x = k * a / 5.8
+        height = b * math.sqrt(1 - (x / a) ** 2)
         loops = []
-        for t in (0.0, 0.25, 0.5, 0.75, 0.92, 1.0):
-            z = high + (low - high) * t
-            r = 0.155 * (1.0 if t < 0.9 else 0.85 if t < 1 else 0.35)
-            px, py, pz = lean(x, lip - 0.42, z)
-            loops.append(
-                [(px + r * math.cos(q), py + r * math.sin(q), pz) for q in (2 * math.pi * n / 10 for n in range(10))]
-            )
-        rings("tooth", loops, mat["chrome"], sharp=60)
-    for row, count in ((-0.72, 7), (-0.36, 9), (0.0, 9)):
-        for k in range(count):
-            x = (k - (count - 1) / 2) * a * 0.212
-            if abs(x / a) ** 2.15 + abs(row) ** 2.15 < 0.84:
-                _, y, z = lean(x, lip - 0.55, c + row * b)
-                profile = [(y - 1.0, 0.2), (y - 0.12, 0.2), (y - 0.03, 0.15), (y, 0.07)]
-                turned("tube", x, z, profile, mat["chrome"], 10, sharp=60)
+        for t in (-1.07, -0.8, 0.0, 0.8, 1.07):
+            center = lip - 0.42 + 0.17 * (1 - t * t)
+            loops.append(raked([
+                (x + 0.093 * math.cos(q), center + 0.16 * math.sin(q), c + t * height)
+                for q in (2 * math.pi * n / 12 for n in range(12))
+            ]))
+        rings("grille", loops, mat["chrome"], sharp=60)
     return body
 
 
@@ -228,8 +222,8 @@ def guns(mat):
 
 
 def canopy(mat):
-    c, r = (0, F["cany"], F["canz"]), (F["canrx"] * 0.94, F["canry"], F["canrz"] * 1.02)
-    ellipsoid("canopy", c, r, mat["canopy"], 1.0, 40)
+    c, r = (0, F["cany"], F["canz"]), (F["canrx"] * 0.94, F["canry"], F["canrz"] * 1.09)
+    ellipsoid("canopy", c, r, mat["canopy"], 1.08, 64)
     # The frame it sits in.
     ring = []
     for k in range(64):
@@ -254,11 +248,9 @@ def vent(mat):
 
 def engines(mat):
     back, front = F["eng0"], F["eng1"]
-    # The fit cannot tell a tall engine from a long one. This is as tall as
-    # they get without showing over the fins from the front, which the
-    # pictures never do.
-    tall = 1.5
-    r = F["engr"] * 0.98
+    # Each cowl houses a vertical pair. Keep the outer envelope from
+    # the silhouette fit, with round bells inside it.
+    r = F["engr"] * 0.81
     for side in (-1, 1):
         x, z = side * F["engx"], F["engz"] - 0.5
         y = lambda d: back + d
@@ -266,9 +258,19 @@ def engines(mat):
             (front - 0.4, r * 0.97), (y(5.6), r * 0.97), (y(5.5), r * 0.9), (y(5.2), r * 0.9),
             (y(5.1), r), (y(3.9), r), (y(3.8), r * 0.92), (y(3.5), r * 0.92), (y(3.4), r),
             (y(1.5), r * 0.96), (y(1.4), r * 0.88), (y(1.2), r * 0.88), (y(1.1), r * 0.94), (y(0.1), r * 0.86), (y(0.0), r * 0.82),
-            (y(0.02), r * 0.72), (y(0.15), r * 0.69), 
+            (y(0.02), r * 0.72), (y(0.15), r * 0.69),
         ]
-        turned("engine", x, z, profile, mat["engine"], 32, tall, 2.5, 30)
+        for row in (-1, 1):
+            center = z + row * (r + 0.055)
+            # Leave the aft end open. A closing face across the lip would
+            # hide both the recessed liner and the root of the flame.
+            loops = [oval(x, at, center, rad, rad, 32) for at, rad in profile]
+            engine = rings("engine", loops, mat["engine"], (True, False), 30)
+            engine["exhaust"] = True
+            inner = [(y(0.12), r * 0.70), (y(1.5), r * 0.55), (y(2.2), r * 0.3)]
+            loops = [oval(x, at, center, rad, rad, 32) for at, rad in inner]
+            rings("nozzle", loops, mat["nozzle"], (False, True))
+            turned("injector", x, center, [(y(1.7), 0.66), (y(1.45), 0.48)], mat["dark"])
         # The red cowl it grows out of, rising from the body.
         cowl = []
         for k in range(10):
@@ -276,15 +278,31 @@ def engines(mat):
             swell = math.sin(t * math.pi / 2) ** 0.75
             inward, drop = (1 - t) * 1.1, (1 - t) * 0.6
             at = (x - side * inward, front + 4.6 - 5.2 * t, z - drop)
-            cowl.append(oval(*at, max(0.15, swell) * r * 1.03, max(0.12, swell) * r * 1.03 * tall, 32, 2.5))
+            cowl.append(oval(*at, max(0.15, swell) * r * 1.12, max(0.12, swell) * r * 2.08, 32, 2.5))
         rings("cowl", cowl, mat["cowl"], sharp=40)
-        inner = [(y(0.12), r * 0.70), (y(1.5), r * 0.55), (y(2.2), r * 0.3)]
-        turned("nozzle", x, z, inner, mat["nozzle"], 32, tall, 2.5)
-        # Vanes across the nozzle.
-        for k in range(-3, 4):
-            high = k * r * tall * 0.17
-            wide = r * 0.60 * math.sqrt(max(0.05, 1 - (k / 4.3) ** 2))
-            box("vane", (x, y(0.42), z + high), (wide, 0.3, 0.10), mat["gun"], 0.02)
+
+
+def write_ports():
+    """Export the nozzle and muzzle centers in the same coordinates as the hull."""
+    guns = []
+    ports = []
+    for obj in bpy.context.scene.objects:
+        gun = obj.name.split(".")[0] == "gun"
+        if not gun and not obj.get("exhaust"):
+            continue
+        points = [obj.matrix_world @ v.co for v in obj.data.vertices]
+        end = (max if gun else min)(v.y for v in points)
+        lip = [v for v in points if abs(v.y - end) < 0.001]
+        center = sum(lip, Vector()) / len(lip)
+        (guns if gun else ports).append([round(value, 4) for value in center])
+    if len(ports) != 4:
+        raise ValueError("Expected four engines with the exhaust custom property")
+    if len(guns) != 2:
+        raise ValueError("Expected two gun meshes")
+    for name, centers in (("exhaust", ports), ("muzzles", guns)):
+        with open(os.path.join(os.path.dirname(OUT), name + ".json"), "w") as file:
+            json.dump(sorted(centers), file)
+            file.write("\n")
 
 
 def fin(name, side, which, mat):
@@ -426,19 +444,6 @@ class Paint:
         self.color = node.outputs[0]
         self.rough = self.math("ADD", self.rough, self.math("MULTIPLY_ADD", self.noise(scale * 3), 0.16, -0.08))
 
-    def mirror(self, dark, amount):
-        """What bare metal shows: a bright sky above a dark horizon. The ship
-        never rolls, so up stays up, and it can be painted on."""
-        normal = self.nodes.new("ShaderNodeSeparateXYZ")
-        geometry = self.nodes.new("ShaderNodeNewGeometry")
-        self.links.new(geometry.outputs["Normal"], normal.inputs[0])
-        _, ahead, up = normal.outputs
-        facing = self.math("ADD", self.math("MULTIPLY", up, 0.8), self.math("MULTIPLY", ahead, 0.6))
-        sky = self.ramp(facing, 0.20, 0.55)
-        below = self.math("MULTIPLY", self.ramp(facing, -0.15, -0.7), 0.45)
-        shade = self.math("SUBTRACT", 1.0, self.math("MAXIMUM", sky, below))
-        self.mix(self.math("MULTIPLY", shade, amount), dark)
-
     def finish(self):
         self.links.new(self.color, self.bsdf.inputs["Base Color"])
         self.links.new(self.rough, self.bsdf.inputs["Roughness"])
@@ -457,6 +462,20 @@ def paints():
     # The sprite's hull: yellow nose, orange about the canopy, red behind.
     p.mix(p.ramp(p.y, 12.5, 6.0), ORANGE)
     p.mix(p.ramp(p.y, 1.6, -2.6), RED)
+    # Yellow tongues taper aft on either side of the cockpit. Bake into
+    # hull paint only so the glass, guns and seams stay clean.
+    wave = p.both(0.42, p.math("SINE", p.both(0.63, p.y)))
+    z = p.math("SUBTRACT", p.z, wave)
+
+    def tongue(center, start, width):
+        span = p.math("MULTIPLY_ADD", p.ramp(p.y, start, 13), width, 0.10)
+        distance = p.math("ABSOLUTE", p.math("SUBTRACT", z, center))
+        edge = p.math("SUBTRACT", distance, span)
+        return p.both(p.ramp(edge, 0.15, -0.15), p.ramp(p.y, start, start + 1.5))
+
+    flames = p.either(tongue(3.5, 0.3, 1.35), tongue(5.2, 3.0, 0.6))
+    p.mix(p.both(p.ramp(p.y, 13, 6), p.ramp(p.y, -2, 3)), (0.76, 0.045, 0.0))
+    p.mix(p.both(flames, 0.88), YELLOW)
     p.worn()
     ax = p.math("ABSOLUTE", p.x)
     top = p.ramp(p.z, 2.8, 3.2)
@@ -535,14 +554,12 @@ def paints():
     for name, color, rough, metal in (
         ("frame", GUNMETAL, 0.38, 0.6),
         ("gun", STEEL, 0.34, 0.6),
-        ("chrome", CHROME, 0.22, 0.25),
+        ("chrome", CHROME, 0.22, 0.85),
         ("intake", BLACK, 0.8, 0.0),
         ("dark", BLACK, 0.6, 0.0),
         ("nozzle", (0.16, 0.16, 0.24), 0.5, 0.2),
     ):
         p = Paint(name, color, rough, metal)
-        if name in ("chrome", "gun", "frame"):
-            p.mirror((0.03, 0.03, 0.06), 0.95 if name == "chrome" else 0.6)
         out[name] = p.finish()
 
     p = Paint("engine", STEEL, 0.36, 0.15)
@@ -651,7 +668,7 @@ def one_material(obj, base, normal, orm):
         face.material_index = 0
 
 
-def main():
+def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mat = paints()
     hull(mat)
@@ -663,7 +680,15 @@ def main():
     for side in (-1, 1):
         for which in "ul":
             fin(f"fin_{which}{side}", side, which, mat)
-    for obj in bpy.data.objects:
+
+
+def main():
+    if "--from-scene" not in ARGS:
+        build()
+        if "--save-source" in ARGS:
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "ship.blend"), compress=True)
+    write_ports()
+    for obj in bpy.context.scene.objects:
         obj.select_set(obj.type == "MESH")
     bpy.context.view_layer.objects.active = bpy.data.objects["hull"]
     bpy.ops.object.join()

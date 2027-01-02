@@ -57,7 +57,7 @@ fn model(gpu: &HeadlessGpu, ship: &HdShip, heading: usize, zoom: usize) -> Pictu
         ctx.save();
         ctx.translate(0.0, (CELL * zoom) as f64 - screen.3);
         let middle = (HALF as f64, HALF as f64);
-        assert!(ship.paint(ctx, screen, middle, heading as f32, 1.0));
+        assert!(ship.paint(ctx, screen, middle, heading as f32, 1.0, Default::default()));
         ctx.restore();
     })
 }
@@ -124,4 +124,60 @@ fn main() {
         close.square(left, top, side, |x, y| fine.at(x, y));
     }
     close.save(&Path::new(&out).join("close.png"));
+}
+
+/// Run with cargo test -p astrorock-core --example ship_sheet -- --ignored
+#[test]
+#[ignore = "requires a GPU"]
+fn highlights_follow_the_original_turn() {
+    // Count bright pink paint and blue-white reflections at game resolution.
+    // Composite over the sheet background so an edge sliver isn't a glint.
+    fn glints(p: &Picture, heading: usize) -> [f32; 2] {
+        let (sin, cos) = (heading as f32 * std::f32::consts::TAU / HEADINGS as f32).sin_cos();
+        let mut pink = 0.0;
+        let mut cool = 0.0;
+        for (i, &[r, g, b, a]) in p.rgba.iter().enumerate() {
+            let r = r * a + 14.0 * (1.0 - a);
+            let g = g * a + 14.0 * (1.0 - a);
+            let b = b * a + 26.0 * (1.0 - a);
+            if r > 210.0 && g > 65.0 && b > 60.0 && r - g > 35.0 {
+                pink += 1.0;
+            }
+            // Approximate the projected cockpit ellipse using the original
+            // camera and fit.json. Weight blue highlights continuously to
+            // avoid flicker as a subpixel reflection crosses a pixel edge.
+            let x = (i % CELL) as f32 - HALF as f32 - 3.0 * sin;
+            let y = (i / CELL) as f32 - HALF as f32 + 5.3 + 2.1 * cos;
+            let along = x * sin - y * cos;
+            let across = x * cos + y * sin;
+            if along * along / 30.0 + across * across / 10.0 < 1.0 {
+                cool += ((b - 150.0) / 95.0).clamp(0.0, 1.0);
+            }
+        }
+        [pink, cool]
+    }
+
+    let gpu = HeadlessGpu::shared().expect("a GPU");
+    let ship = HdShip::new();
+    let mut old = Vec::new();
+    let mut new = Vec::new();
+    for heading in 0..HEADINGS {
+        old.push(glints(&original(heading), heading));
+        new.push(glints(&model(gpu, &ship, heading, 1), heading));
+    }
+    for (i, label) in ["Pink paint", "Canopy"].iter().enumerate() {
+        let average = |v: &[[f32; 2]]| v.iter().map(|p| p[i]).sum::<f32>() / HEADINGS as f32;
+        let (a, b) = (average(&old), average(&new));
+        let (mut xy, mut xx, mut yy) = (0.0, 0.0, 0.0);
+        for (o, n) in old.iter().zip(&new) {
+            xy += (o[i] - a) * (n[i] - b);
+            xx += (o[i] - a).powi(2);
+            yy += (n[i] - b).powi(2);
+        }
+        let correlation = xy / (xx * yy).sqrt();
+        let ratio = b / a;
+        println!("{label} correlation {correlation:.2}, relative brightness {ratio:.2}");
+        assert!(correlation > 0.68, "{label} timing");
+        assert!((0.65..1.5).contains(&ratio), "{label} intensity");
+    }
 }

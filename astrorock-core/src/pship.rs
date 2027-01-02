@@ -278,9 +278,11 @@ impl PlayerShip {
 
     /// `CPlayerShip::Draw`, the half on the indexed screen: shots and bombs.
     /// The shield, hull and flame follow as pictures (play_pictures.rs).
-    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame) {
-        self.shots[self.cur_shots].draw(world, screen);
-        self.bombs.draw(world, screen);
+    pub fn draw(&mut self, world: &VirtualFrame, screen: &mut Frame, hd: bool) {
+        if !hd {
+            self.shots[self.cur_shots].draw(world, screen);
+            self.bombs.draw(world, screen);
+        }
         if self.sprite.visible && self.thrusting {
             self.cur_thrust = (self.cur_thrust + 1) % NUM_THRUSTS;
         }

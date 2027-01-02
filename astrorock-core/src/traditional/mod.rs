@@ -107,6 +107,7 @@ pub(crate) struct Rock {
 
 pub(crate) struct Shot {
     pub sprite: Sprite,
+    heading: f32,
     life: u32,
 }
 
@@ -339,6 +340,7 @@ impl Traditional {
         sprite.y_delta = y * SHOT_SPEED + self.ship.y_delta * 0.5;
         self.shots.push(Shot {
             sprite,
+            heading: self.ship.cur_frame,
             life: SHOT_LIFE,
         });
         events.push(GameEvent::SfxShotFire {
@@ -422,7 +424,7 @@ impl Traditional {
         let at = (rock.sprite.x_pos, rock.sprite.y_pos);
         let parent = (rock.sprite.x_delta, rock.sprite.y_delta);
         self.explosions
-            .explo_sprite(&mut rock.sprite, &self.world, events);
+            .explo_rock(&mut rock.sprite, &self.world, events);
         if let Some(size) = rock.size.smaller() {
             for _ in 0..2 {
                 let push = (

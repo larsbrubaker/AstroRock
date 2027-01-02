@@ -3,7 +3,11 @@
 //! The camera never moves, so a sprite hanging over an edge is drawn on
 //! both sides of the screen.
 
-use std::rc::Rc;
+use crate::{
+    hd_fleet::{Fleet, Kind, Object},
+    hd_ship::{HdShip, ShipEffects},
+};
+use std::{cell::OnceCell, rc::Rc};
 
 use agg_gui::draw_ctx::DrawCtx;
 
@@ -13,6 +17,7 @@ use crate::assets;
 use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::game::{SCREEN_H, SCREEN_W};
+use crate::hd_blast::{center, Blast, Effects, Targets};
 use crate::hd_rocks::{self, HdRocks};
 use crate::palette::Palette;
 use crate::rand::Rand;
@@ -27,6 +32,9 @@ const STAR_COLOR: u8 = 15;
 const HINT_BEATS: u32 = 150;
 
 pub(super) struct Drawing {
+    blasts: OnceCell<crate::hd_blast::Blasts>,
+    hd_ship: OnceCell<HdShip>,
+    fleet: OnceCell<Fleet>,
     stars: Vec<(i32, i32)>,
     /// Full-size art for what collides at a smaller one.
     ship: Rc<FrameSequence>,
@@ -51,6 +59,9 @@ fn frame_of<'a>(art: &'a FrameSequence, sprite: &Sprite) -> &'a Frame {
 impl Drawing {
     pub fn new(rand: &mut Rand) -> Self {
         Self {
+            blasts: OnceCell::new(),
+            hd_ship: OnceCell::new(),
+            fleet: OnceCell::new(),
             stars: (0..NUM_STARS)
                 .map(|_| {
                     let x = rand.rand(SCREEN_W as u32) as i32;
@@ -82,12 +93,14 @@ impl Drawing {
 impl Traditional {
     /// Compose what stays put: the stars, the score and the ships left.
     /// The rest is [`Self::paint`]ed over it.
-    pub fn draw(&self, screen: &mut Frame) {
+    pub(crate) fn draw_backdrop(&self, screen: &mut Frame, hd: bool, hd_icons: bool) {
         screen.erase(&screen.bounds());
-        for &(x, y) in &self.drawing.stars {
-            screen.pset(x, y, STAR_COLOR);
+        if !hd {
+            for &(x, y) in &self.drawing.stars {
+                screen.pset(x, y, STAR_COLOR);
+            }
         }
-        self.draw_status(screen);
+        self.draw_status(screen, hd_icons);
     }
 
     /// Everything that moves, `ahead` (0 to 1) of the way into the next beat,
@@ -97,7 +110,7 @@ impl Traditional {
         [
             self.under_rocks(ahead),
             self.rock_pictures(ahead),
-            self.over_rocks(ahead),
+            self.over_rocks(ahead, false),
         ]
         .concat()
     }
@@ -175,21 +188,68 @@ impl Traditional {
         out
     }
 
-    fn over_rocks(&self, ahead: f32) -> Vec<Placed<'_>> {
+    fn over_rocks(&self, ahead: f32, hd: bool) -> Vec<Placed<'_>> {
         let d = &self.drawing;
         let mut out = Vec::new();
-        let mut place = |sprite, art, look, scale| {
-            Self::place(&mut out, sprite, ahead, art, look, (scale, 0.0));
-        };
-        for (shots, art) in [(&self.shots, &d.shot), (&self.saucer_shots, &d.saucer_shot)] {
-            for shot in shots {
-                place(&shot.sprite, frame_of(art, &shot.sprite), Look::Plain, 0.5);
+        for shot in &self.shots {
+            let s = &shot.sprite;
+            let art = frame_of(&d.shot, s);
+            let age = (super::SHOT_LIFE - shot.life) as f32 + ahead;
+            if hd && age < 3.0 && s.visible {
+                // At half scale the barrels are five pixels apart and the
+                // faster arcade shot reaches their common path in three beats.
+                let model = d.hd_ship.get_or_init(HdShip::new);
+                let angle = crate::turning::degrees(shot.heading);
+                let lead = glam::Vec2::new(
+                    crate::fixed_trig::sin_d(angle),
+                    -crate::fixed_trig::cos_d(angle),
+                ) * super::SHOT_SPEED;
+                let heading = if age < 1.0 {
+                    turning::shown(&self.ship, ahead)
+                } else {
+                    shot.heading
+                };
+                let center = glam::Vec2::from(Self::at(s, ahead));
+                for muzzle in model.muzzle_offsets(heading) {
+                    let pos = center + (0.5 * muzzle - lead) * (1. - age / 3.);
+                    place_wrapped(
+                        &mut out,
+                        Placed::at(art, Look::PlayerBolt, 0.5, pos.x as f64, pos.y as f64),
+                    );
+                }
+            } else {
+                Self::place(
+                    &mut out,
+                    s,
+                    ahead,
+                    art,
+                    if hd { Look::PlayerBolt } else { Look::Plain },
+                    (0.5, 0.0),
+                );
             }
+        }
+        for shot in &self.saucer_shots {
+            let s = &shot.sprite;
+            Self::place(
+                &mut out,
+                s,
+                ahead,
+                frame_of(&d.saucer_shot, s),
+                if hd { Look::EnemyBolt } else { Look::Plain },
+                (0.5, 0.0),
+            );
         }
         if let Some(saucer) = &self.saucer {
             let scale = if saucer.small { SMALL_SCALE } else { BIG_SCALE };
             let art = frame_of(&d.saucer, &saucer.sprite);
-            place(&saucer.sprite, art, Look::Plain, scale);
+            Self::place(
+                &mut out,
+                &saucer.sprite,
+                ahead,
+                art,
+                Look::Plain,
+                (scale, 0.0),
+            );
         }
         if let ShipState::GameOver(_) = self.state {
             out.push(Placed::centered(
@@ -222,18 +282,169 @@ impl Traditional {
             let pictures = &d.pictures;
             pictures.paint(ctx, game, &screen_rect(), placed, &looks, palette);
         };
-        paint(ctx, &self.under_rocks(ahead));
+        let under = self.under_rocks(ahead);
+        let mut fx = Effects::default();
+        let mut bursts = Vec::new();
+        let blasts = under.partition_point(|p| p.look == Look::Glow);
+        if let Some((rocks, brightness)) = hd {
+            if self.explosions.iter().any(|s| s.visible) {
+                for (i, s) in self
+                    .explosions
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.visible)
+                {
+                    bursts.push(Blast::at(
+                        s,
+                        i,
+                        self.explosions.visual(i),
+                        Self::at(s, ahead),
+                        ahead,
+                    ));
+                }
+                let mut targets = Targets::around(&bursts);
+                for rock in self.rocks_shown(ahead) {
+                    if (-110.0..750.).contains(&rock.x) && (-110.0..590.).contains(&rock.y) {
+                        rocks.target(&mut targets, rock);
+                    }
+                }
+                for dx in [-640., 0., 640.] {
+                    for dy in [-480., 0., 480.] {
+                        if self.ship.visible {
+                            let (x, y) = Self::at(&self.ship, ahead);
+                            d.hd_ship.get_or_init(HdShip::new).target(
+                                &mut targets,
+                                center(x + dx, y + dy),
+                                turning::shown(&self.ship, ahead),
+                                0.5,
+                                false,
+                            );
+                        }
+                        if let Some(s) = &self.saucer {
+                            let (x, y) = Self::at(&s.sprite, ahead);
+                            targets.ball(center(x + dx, y + dy), if s.small { 5. } else { 10. });
+                        }
+                    }
+                }
+                fx = d
+                    .blasts
+                    .get_or_init(Default::default)
+                    .simulate(&bursts, &targets, true);
+            }
+            crate::smooth::stars(ctx, game, &screen_rect(), d.stars.iter().copied());
+            if !bursts.is_empty() {
+                d.blasts.get_or_init(Default::default).fire(
+                    ctx,
+                    game,
+                    &screen_rect(),
+                    &bursts,
+                    brightness,
+                    true,
+                );
+            }
+            let mut drawn = false;
+            if self.ship.visible {
+                let ship = d.hd_ship.get_or_init(HdShip::new);
+                let (x, y) = Self::at(&self.ship, ahead);
+                let (dx, dy, w, h) = game;
+                let effects = ShipEffects {
+                    shot: self.shots.last().map(|s| {
+                        (
+                            crate::shots::ShotTier::Normal,
+                            (super::SHOT_LIFE - s.life) as f32 + ahead,
+                        )
+                    }),
+                    thrust: self.thrusting.then_some(self.beats as usize % 5),
+                    shield_phase: None,
+                };
+                ctx.save();
+                crate::smooth::clip_to(ctx, game, &screen_rect());
+                for ox in [-640., 0., 640.] {
+                    for oy in [-480., 0., 480.] {
+                        let (sx, sy) = (x as f64 + ox, y as f64 + oy);
+                        if (-18.0..658.0).contains(&sx) && (-18.0..498.0).contains(&sy) {
+                            drawn |= ship.paint_pose(
+                                ctx,
+                                (dx, dy + h * 0.5, w * 0.5, h * 0.5),
+                                (2. * sx, 2. * sy),
+                                turning::shown(&self.ship, ahead),
+                                brightness,
+                                effects,
+                                glam::Mat4::IDENTITY,
+                                fx.ship(center(x, y), 0.5),
+                            );
+                        }
+                    }
+                }
+                ctx.restore();
+            }
+            if !drawn {
+                paint(ctx, &under[blasts..]);
+            }
+        } else {
+            paint(ctx, &under);
+        }
         let modeled = hd.is_some_and(|(rocks, brightness)| {
             let shown = self.rocks_shown(ahead);
-            rocks.paint(ctx, game, &screen_rect(), shown, brightness)
+            rocks.paint_lit(ctx, game, &screen_rect(), shown, brightness, fx.lights)
         });
         if !modeled {
             paint(ctx, &self.rock_pictures(ahead));
         }
-        paint(ctx, &self.over_rocks(ahead));
+        let mut over = self.over_rocks(ahead, hd.is_some());
+        if let Some((_, brightness)) = hd {
+            let mut saucers = Vec::new();
+            for p in &mut over {
+                if p.look == Look::Overlay {
+                    p.look = Look::HdOverlay;
+                    continue;
+                }
+                if p.look == Look::Plain {
+                    let s = &self.saucer.as_ref().unwrap().sprite;
+                    saucers.push(Object {
+                        kind: Kind::Gloop,
+                        x: (p.left + p.art.hot_x as f64 * p.scale) as f32,
+                        y: (p.top + p.art.hot_y as f64 * p.scale) as f32,
+                        frame: crate::hd_fleet::gloop_phase(s.animation_time(ahead), 0),
+                        variant: if p.scale == BIG_SCALE { 3 } else { 4 },
+                    });
+                }
+            }
+            let first =
+                over.partition_point(|p| matches!(p.look, Look::PlayerBolt | Look::EnemyBolt));
+            paint(ctx, &over[..first]);
+            if !saucers.is_empty()
+                && d.fleet.get_or_init(Fleet::default).paint_with_pose(
+                    ctx,
+                    game,
+                    &screen_rect(),
+                    saucers,
+                    brightness,
+                    glam::Mat4::IDENTITY,
+                    fx.lights,
+                )
+            {
+                over.retain(|p| p.look != Look::Plain);
+            }
+            if !bursts.is_empty()
+                && !d.blasts.get_or_init(Default::default).sparks(
+                    ctx,
+                    game,
+                    &screen_rect(),
+                    &fx,
+                    brightness,
+                    true,
+                )
+            {
+                paint(ctx, &under[..blasts]);
+            }
+            paint(ctx, &over[first..]);
+        } else {
+            paint(ctx, &over);
+        }
     }
 
-    fn draw_status(&self, screen: &mut Frame) {
+    fn draw_status(&self, screen: &mut Frame, hd: bool) {
         let d = &self.drawing;
         d.digits.print(
             screen,
@@ -252,7 +463,7 @@ impl Traditional {
             BlitMode::Transparent0,
         );
         // The ships still to come, as on the 1997 screen.
-        for i in 1..self.ships as i32 {
+        for i in 1..if hd { 1 } else { self.ships as i32 } {
             screen.blit(
                 &d.life,
                 &d.life.bounds(),

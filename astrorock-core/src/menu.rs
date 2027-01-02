@@ -461,7 +461,11 @@ impl Menu {
         );
 
         // `DrawBadGuyScreen` — right after the backdrop, every page.
-        self.showcase.draw(screen, fades);
+        if self.graphics != Graphics::Hd
+            || self.showcase.pause < crate::showcase::NUM_STATIC_UPDATES
+        {
+            self.showcase.draw(screen, fades);
+        }
 
         match self.page {
             Page::Main => {}

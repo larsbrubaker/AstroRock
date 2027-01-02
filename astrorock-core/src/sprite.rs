@@ -79,6 +79,8 @@ pub enum UpdateResult {
 pub struct Sprite {
     pub frame_advance: f32,
     pub cur_frame: f32,
+    // Signed wrap count for independent HD timing. Excluded from simulation checks.
+    animation_cycles: i32,
     /// `cur_frame` is a heading that can fall between two pictures, and the
     /// nearest one is used (turning.rs). Otherwise it is an animation, and
     /// its fraction is dropped as in the original.
@@ -106,6 +108,7 @@ impl Sprite {
         Self {
             frame_advance: 1.0,
             cur_frame: 0.0,
+            animation_cycles: 0,
             heading: false,
             cur_rotation: 0,
             blit: SpriteBlit::Trans,
@@ -129,6 +132,7 @@ impl Sprite {
         self.visible = true;
         self.frame_advance = 1.0;
         self.cur_frame = 0.0;
+        self.animation_cycles = 0;
         self.x_pos = 0.0;
         self.y_pos = 0.0;
         self.moved = (0.0, 0.0);
@@ -246,13 +250,24 @@ impl Sprite {
             self.cur_frame += self.frame_advance;
             if self.cur_frame as i32 >= frames_per_rotation as i32 {
                 self.cur_frame -= frames_per_rotation as f32;
+                self.animation_cycles += 1;
             }
             if (self.cur_frame as i32) < 0 {
                 self.cur_frame += frames_per_rotation as f32;
+                self.animation_cycles -= 1;
             }
         }
 
         UpdateResult::Live
+    }
+
+    /// A continuous animation clock that can run slower than the legacy sequence.
+    pub(crate) fn animation_time(&self, ahead: f32) -> f32 {
+        let length = self
+            .sequence
+            .as_ref()
+            .map_or(0, |seq| seq.frames_per_rotation());
+        self.animation_cycles as f32 * length as f32 + self.cur_frame + self.frame_advance * ahead
     }
 
     /// `CSprite::Check` — f32 checksum in the exact accumulation order.
@@ -473,6 +488,22 @@ mod tests {
         s.frame_advance = 1.0;
         s.update(&world_clip(), &mut rand);
         assert!((s.cur_frame as i32) < 32, "frame = {}", s.cur_frame);
+    }
+
+    #[test]
+    fn hd_clock_runs_through_wraps_in_both_directions() {
+        let mut rand = Rand::new();
+        for (seq, step) in [(sequence::gloop(), -1.), (sequence::pows(), 1.)] {
+            let mut s = Sprite::new();
+            s.set_sequence(seq);
+            s.frame_advance = step;
+            for beat in 0..95 {
+                assert_eq!(s.animation_time(0.5), (beat as f32 + 0.5) * step);
+                s.update(&world_clip(), &mut rand);
+            }
+            s.reset();
+            assert_eq!(s.animation_time(0.), 0.);
+        }
     }
 
     #[test]

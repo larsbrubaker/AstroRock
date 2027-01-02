@@ -7,6 +7,8 @@
 //! In Traditional mode that is everything that moves (traditional/draw.rs),
 //! in the full game the ship and the explosions (play_pictures.rs).
 
+#[path = "hd_light.rs"]
+mod light;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,12 +28,15 @@ pub(crate) enum Look {
     /// The art's own colors, added to what is behind: on black they look
     /// as they are, and over anything else they light it up.
     Glow,
+    EnemyBolt,
+    PlayerBolt,
     /// The player's ship.
     Red,
     /// An enemy of a harder kind: which of [`Looks::recolors`] it wears.
     Recolored(u8),
     /// The GAME OVER plate: its index 1 tints what is behind it.
     Overlay,
+    HdOverlay,
 }
 
 /// One picture on the 640x480 screen, by its top left corner, y down.
@@ -162,6 +167,11 @@ impl Pictures {
         ctx.save();
         clip_to(ctx, game, area);
         for p in placed {
+            let density = match p.look {
+                Look::EnemyBolt | Look::PlayerBolt => light::SCALE,
+                Look::HdOverlay => 3,
+                _ => 1,
+            };
             let picture = self.get(p.art, p.look, looks, palette);
             // One clear pixel all round, so an edge between two pixels of
             // the window fades instead of being cut.
@@ -174,7 +184,7 @@ impl Pictures {
             let x = p.left - p.scale + west;
             let y = p.top - p.scale + north;
             ctx.set_blend_mode(match p.look {
-                Look::Glow => CompOp::Plus,
+                Look::Glow | Look::EnemyBolt | Look::PlayerBolt => CompOp::Plus,
                 _ => CompOp::SrcOver,
             });
             ctx.save();
@@ -182,8 +192,8 @@ impl Pictures {
             ctx.rotate(-p.turn.to_radians());
             ctx.draw_image_rgba_arc_sampled(
                 &picture,
-                w as u32,
-                h as u32,
+                (w * density) as u32,
+                (h * density) as u32,
                 -west * zoom_x,
                 (north - high) * zoom_y,
                 wide * zoom_x,
@@ -198,6 +208,17 @@ impl Pictures {
 
 /// `art` in straight-alpha RGBA with a clear border one pixel wide.
 fn rgba(art: &Frame, look: Look, looks: &Looks, palette: &Palette) -> Vec<u8> {
+    match look {
+        Look::HdOverlay => {
+            return light::plate(
+                &rgba(art, Look::Overlay, looks, palette),
+                (art.width + 2) as usize,
+            )
+        }
+        Look::EnemyBolt => return light::glow(art, palette, glam::Vec3::new(0.06, 1., 0.13)),
+        Look::PlayerBolt => return light::glow(art, palette, glam::Vec3::new(0.04, 0.64, 1.)),
+        _ => {}
+    }
     let mut out = Vec::with_capacity(((art.width + 2) * (art.height + 2) * 4) as usize);
     for y in -1..=art.height {
         for x in -1..=art.width {
@@ -205,7 +226,9 @@ fn rgba(art: &Frame, look: Look, looks: &Looks, palette: &Palette) -> Vec<u8> {
             let index = if inside { art.get(x, y) } else { 0 };
             let (color, alpha) = match (index, look) {
                 (0, _) => ((0, 0, 0), 0.0),
-                (i, Look::Plain | Look::Glow) => (palette.color(i), 1.0),
+                (i, Look::Plain | Look::Glow | Look::EnemyBolt | Look::PlayerBolt) => {
+                    (palette.color(i), 1.0)
+                }
                 (i, Look::Recolored(n)) => {
                     (palette.color(looks.recolors[n as usize][i as usize]), 1.0)
                 }
@@ -216,10 +239,39 @@ fn rgba(art: &Frame, look: Look, looks: &Looks, palette: &Palette) -> Vec<u8> {
                     let lift = |c: u8| (c as f32 / OVERLAY_ALPHA).min(255.0) as u8;
                     ((lift(r), lift(g), lift(b)), OVERLAY_ALPHA)
                 }
-                (i, Look::Overlay) => (palette.color(i), 1.0),
+                (i, Look::Overlay | Look::HdOverlay) => (palette.color(i), 1.0),
             };
             out.extend([color.0, color.1, color.2, (alpha * 255.0) as u8]);
         }
     }
     out
+}
+
+pub(crate) fn stars(
+    ctx: &mut dyn DrawCtx,
+    game: (f64, f64, f64, f64),
+    field: &Rect,
+    points: impl Iterator<Item = (i32, i32)>,
+) {
+    let (dx, dy, w, h) = game;
+    ctx.save();
+    clip_to(ctx, game, field);
+    ctx.translate(dx, dy + h);
+    ctx.scale(w / 640., -h / 480.);
+    let mut centers = Vec::new();
+    for (x, y) in points {
+        if field.pt_in_rect(x, y) {
+            centers.push((x as f64 + 0.5, y as f64 + 0.5));
+        }
+    }
+    for (r, a) in [(1.8, 0.065), (0.94, 0.19), (0.52, 1.0)] {
+        ctx.set_fill_color(agg_gui::Color::rgba(0.83, 0.9, 1., a));
+        ctx.fill_disjoint_circles(&centers, r);
+    }
+    ctx.restore();
+}
+
+pub(crate) fn accelerated(ctx: &mut dyn DrawCtx) -> bool {
+    ctx.as_any_mut()
+        .is_some_and(|ctx| ctx.is::<agg_gui_wgpu::WgpuGfxCtx>())
 }
