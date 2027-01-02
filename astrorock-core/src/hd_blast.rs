@@ -387,13 +387,14 @@ mod tests {
                 .unwrap();
             let pixels = frame.read_rgba().unwrap();
             if beat == 10 {
-                for row in pixels.chunks_exact(840 * 280 * 4) {
+                for row in pixels.as_chunks::<{ 840 * 280 * 4 }>().0 {
                     for column in 0..3 {
-                        assert!(row
-                            .chunks_exact(840 * 4)
-                            .any(|line| line[column * 280 * 4..(column + 1) * 280 * 4]
-                                .chunks_exact(4)
-                                .any(|p| p[0] > 130)));
+                        assert!(row.as_chunks::<{ 840 * 4 }>().0.iter().any(|line| line
+                            [column * 280 * 4..(column + 1) * 280 * 4]
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|p| p[0] > 130)));
                     }
                 }
             }
@@ -443,7 +444,12 @@ mod tests {
                 })
                 .unwrap();
             let mut pixels = frame.read_rgba().unwrap();
-            let light = pixels.chunks_exact(4).filter(|c| c[0] > 80).count();
+            let light = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|c| c[0] > 80)
+                .count();
             if beat < 10 {
                 assert!(light > 200, "flash missing at {beat}");
             }
@@ -451,7 +457,9 @@ mod tests {
             // core used to hide the fire detail for most of the animation.
             if beat >= 4 {
                 let white = pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .enumerate()
                     .filter(|(i, p)| i % 560 >= 280 && p[..3].iter().all(|&v| v >= 245))
                     .count();

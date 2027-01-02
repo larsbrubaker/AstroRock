@@ -26,7 +26,7 @@ fn surface(index: usize, build: impl FnOnce() -> Model) -> Rc<Surface> {
                 let triangles = MESH[index].get_or_init(|| {
                     let mut mesh = Vec::new();
                     for part in build().parts {
-                        for ids in part.indices.chunks_exact(3) {
+                        for ids in part.indices.as_chunks::<3>().0 {
                             // Ignore the shield's decorative interference layers.
                             if index == 4 && part.vertices[ids[0] as usize].uv[1] > 0. {
                                 continue;

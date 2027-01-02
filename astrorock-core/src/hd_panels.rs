@@ -65,7 +65,9 @@ impl Instruments {
             }
             let src = left.saturating_sub(1)..(right + 1).min(W);
             let rows = screen[y.saturating_sub(1) * W..(y + ROWS + 1).min(H) * W]
-                .chunks_exact(W)
+                .as_chunks::<W>()
+                .0
+                .iter()
                 .map(|r| &r[src.clone()]);
             if !rows.clone().eq(strip.source.chunks_exact(src.len())) {
                 strip.source.clear();
@@ -182,7 +184,10 @@ mod tests {
                 let data = frame.read_rgba().unwrap();
                 if beat > 40 {
                     assert!(
-                        data.chunks_exact(4).any(|c| c[0].max(c[1]).max(c[2]) > 30),
+                        data.as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|c| c[0].max(c[1]).max(c[2]) > 30),
                         "empty monitor {subject} at {beat}"
                     );
                 }
@@ -216,7 +221,9 @@ mod tests {
             let pixels = frame.read_rgba().unwrap();
             assert!(
                 pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .filter(|p| p[0].max(p[1]).max(p[2]) > 70)
                     .count()
                     > 300

@@ -96,7 +96,7 @@ impl Mesh {
         let mut neighbors = vec![Vec4::ZERO; self.points.len()];
         for _ in 0..3 {
             neighbors.fill(Vec4::ZERO);
-            for tri in self.indices.chunks_exact(3) {
+            for tri in self.indices.as_chunks::<3>().0 {
                 for i in 0..3 {
                     neighbors[tri[i] as usize] +=
                         self.points[tri[(i + 1) % 3] as usize].extend(1.0);
@@ -107,7 +107,7 @@ impl Mesh {
                 *p = p.lerp(sum.truncate() / sum.w, 0.46 * (1.0 - self.contact[i]));
             }
         }
-        for tri in self.indices.chunks_exact(3) {
+        for tri in self.indices.as_chunks::<3>().0 {
             let [p, q, r] = [0, 1, 2].map(|j| self.points[tri[j] as usize]);
             let n = (q - p).cross(r - p);
             for &i in tri {
@@ -238,7 +238,7 @@ mod tests {
         let ship = HdShip::new();
         let mesh = field(&ship.ports, &ship.guns);
         let mut edges = HashMap::new();
-        for tri in mesh.indices.chunks_exact(3) {
+        for tri in mesh.indices.as_chunks::<3>().0 {
             for i in 0..3 {
                 let (a, b) = (tri[i], tri[(i + 1) % 3]);
                 *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
@@ -274,7 +274,7 @@ mod tests {
         let part = &renderer.model(ship.shield).unwrap().parts[0];
         for &port in ship.ports.iter().chain(&ship.guns) {
             let radius = if port.y > 0.0 { GUN } else { BELL };
-            for tri in part.indices.chunks_exact(3) {
+            for tri in part.indices.as_chunks::<3>().0 {
                 let v = [0, 1, 2]
                     .map(|i| Vec3::from_array(part.vertices[tri[i] as usize].position) - port);
                 if v.iter().all(|p| p.y * port.y.signum() < -0.001) {

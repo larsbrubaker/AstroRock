@@ -110,7 +110,13 @@ fn field_surrounds_and_lights_the_turning_ship() {
         let field = draws(heading, thrust, Some(i as f32 / 30.0));
         let mut hull = 0;
         let mut space = 0;
-        for (j, (a, b)) in bare.chunks_exact(4).zip(field.chunks_exact(4)).enumerate() {
+        for (j, (a, b)) in bare
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(field.as_chunks::<4>().0)
+            .enumerate()
+        {
             if b[2].saturating_sub(a[2]) < 18 {
                 continue;
             }
@@ -148,7 +154,13 @@ fn field_surrounds_and_lights_the_turning_ship() {
     let dark = firing(None);
     let flash = firing(Some((astrorock_core::shots::ShotTier::Power, 0.0)));
     let mut visible = [0; 2];
-    for (i, (a, b)) in dark.chunks_exact(4).zip(flash.chunks_exact(4)).enumerate() {
+    for (i, (a, b)) in dark
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(flash.as_chunks::<4>().0)
+        .enumerate()
+    {
         if b[0].saturating_sub(a[0]) > 35 && i / (2 * CELL) > CELL + 30 {
             visible[usize::from(i % (2 * CELL) >= CELL)] += 1;
         }

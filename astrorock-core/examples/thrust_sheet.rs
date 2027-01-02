@@ -87,7 +87,13 @@ fn jets_follow_every_heading_and_flicker() {
         let firing = draw(gpu, &ship, heading, Some(i % 5), 1);
         let (sin, cos) = (heading * std::f32::consts::TAU / 32.0).sin_cos();
         let mut energy = 0;
-        for (index, (a, b)) in idle.chunks_exact(4).zip(firing.chunks_exact(4)).enumerate() {
+        for (index, (a, b)) in idle
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(firing.as_chunks::<4>().0)
+            .enumerate()
+        {
             let blue = b[2].saturating_sub(a[2]);
             if blue < 12 {
                 continue;
