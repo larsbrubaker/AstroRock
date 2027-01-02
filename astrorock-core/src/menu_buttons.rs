@@ -5,6 +5,7 @@
 //! menu.rs (`activate`).
 
 use crate::assets;
+use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::menu::{Menu, Page};
 use crate::palette::Palette;
@@ -41,6 +42,8 @@ pub(crate) enum ButtonId {
     Config,
     Help,
     Quit,
+    EndGame,
+    Resume,
     Demo,
     Done,
     LevelDown,
@@ -76,48 +79,51 @@ impl Button {
         }
     }
 
-    /// The Traditional button, which the 1997 art has no bitmap for: the
-    /// Credits button's frame, with the word set in letters cut from the
-    /// shipped buttons.
-    fn traditional(x: i32, y: i32) -> Self {
-        // A letter is a run of columns with ink in it. In START the T and
-        // A overlap, and so do the R and T, so those come from elsewhere.
-        let word = [
-            (assets::CRED_PNG, 5),   // T
-            (assets::CRED_PNG, 1),   // R
-            (assets::STRGM_PNG, 4),  // A
-            (assets::CRED_PNG, 3),   // D
-            (assets::CRED_PNG, 4),   // I
-            (assets::CRED_PNG, 5),   // T
-            (assets::CRED_PNG, 4),   // I
-            (assets::CONFIG_PNG, 1), // O
-            (assets::CONFIG_PNG, 2), // N
-            (assets::STRGM_PNG, 4),  // A
-            (assets::HELP_PNG, 2),   // L
-        ];
-        let mut button = Self::new(assets::CRED_PNG, x, y, ButtonId::Traditional);
+    /// Set new labels in the original two-state lettering. Use only isolated
+    /// letters (the T and A in START, for example, share a column).
+    fn labeled(label: &str, x: i32, y: i32, id: ButtonId) -> Self {
+        let mut button = Self::new(assets::CRED_PNG, x, y, id);
         for (state, art) in [&mut button.up, &mut button.down].into_iter().enumerate() {
-            let letters: Vec<(Frame, Rect)> = word
-                .iter()
-                .map(|&(png, index)| {
-                    let source = assets::frame_from_indexed_png(png[state]);
-                    let at = letter_rects(&source)[index];
-                    (source, at)
-                })
-                .collect();
-            art.erase(&Rect::new(6, 4, art.width - 6, art.height - 4));
-            // One clear column between letters, like the shipped ones.
-            let gaps = letters.len() as i32 - 1;
-            let width = letters.iter().map(|(_, r)| r.right - r.left).sum::<i32>() + gaps;
-            let mut pen = (art.width - width) / 2;
-            for (source, at) in &letters {
-                for y in at.top..at.bottom {
-                    for x in at.left..at.right {
-                        art.pset(pen + x - at.left, y, source.get(x, y));
+            let mut line = Frame::new(art.width, art.height);
+            let mut pen = 0;
+            for ch in label.chars() {
+                let (png, index) = match ch {
+                    ' ' => {
+                        pen += 5;
+                        continue;
                     }
-                }
+                    'A' => (assets::STRGM_PNG, 4),
+                    'D' => (assets::CRED_PNG, 3),
+                    'E' => (assets::CRED_PNG, 2),
+                    'G' => (assets::STRGM_PNG, 3),
+                    'I' => (assets::CRED_PNG, 4),
+                    'L' => (assets::HELP_PNG, 2),
+                    'M' => (assets::STRGM_PNG, 5),
+                    'N' => (assets::CONFIG_PNG, 2),
+                    'O' => (assets::CONFIG_PNG, 1),
+                    'P' => (assets::HELP_PNG, 3),
+                    'Q' => (assets::QUIT_PNG, 0),
+                    'R' => (assets::CRED_PNG, 1),
+                    'S' => (assets::CRED_PNG, 6),
+                    'T' => (assets::CRED_PNG, 5),
+                    'U' => (assets::QUIT_PNG, 1),
+                    _ => panic!("missing button letter {ch}"),
+                };
+                let source = assets::frame_from_indexed_png(png[state]);
+                let at = letter_rects(&source)[index];
+                line.blit(&source, &at, pen, at.top, BlitMode::Normal);
                 pen += at.right - at.left + 1;
             }
+            let width = pen - 1;
+            assert!(width <= art.width - 12);
+            art.erase(&Rect::new(6, 4, art.width - 6, art.height - 4));
+            art.blit(
+                &line,
+                &Rect::new(0, 0, width, line.height),
+                (art.width - width) / 2,
+                0,
+                BlitMode::Transparent0,
+            );
         }
         button
     }
@@ -157,50 +163,34 @@ fn letter_rects(art: &Frame) -> Vec<Rect> {
     letters
 }
 
-/// `reallyq.png` as it should look. Its index 1, a bright green in the file,
-/// stands for the dark see-through red that the game's other plates have
-/// there; and "REALY" gets its second L.
-pub(crate) fn really_quit_plate(menu_palette: &Palette) -> Frame {
+/// Keep the original red border and stretch its center to fit each question.
+pub(crate) fn confirmation(palette: &Palette, font: &Font, text: &str) -> Frame {
     let source = assets::frame_from_indexed_png(assets::REALLYQ_PNG);
-    const L_WIDTH: i32 = 9;
-    let (top, bottom) = (5, source.height - 5);
-    let ink = |x: i32| (top..bottom).any(|y| source.get(x, y) != 1);
-    // The plate between its corners, where only the letters are not index 1.
-    let mut letters: Vec<(i32, i32)> = Vec::new();
-    for x in (8..source.width - 8).filter(|&x| ink(x)) {
-        match letters.last_mut() {
-            Some((_, end)) if *end == x => *end += 1,
-            _ => letters.push((x, x + 1)),
+    let mut art = Frame::new(font.width_of(text) + 28, source.height);
+    let (r, g, b) = assets::game_palette().color(assets::remap_table(assets::TRANSRED_PAL)[0]);
+    let red = palette.get_color_index(r.into(), g.into(), b.into());
+    for y in 0..art.height {
+        for x in 0..art.width {
+            let sx = if x < 8 {
+                x
+            } else if x >= art.width - 8 {
+                source.width - (art.width - x)
+            } else {
+                8
+            };
+            let pixel = source.get(sx, y);
+            art.pset(x, y, if pixel == 1 { red } else { pixel });
         }
     }
-    let mut art = source.clone();
-    art.fill_box(&Rect::new(8, top, art.width - 8, bottom), 1);
-    // R E A, a second L, L with the Y leaning over its foot, Q U I T, Y / N.
-    let mut word = letters.clone();
-    let l = letters[3].0;
-    word.insert(3, (l, l + L_WIDTH));
-    let gap_after = |i: usize| if matches!(i, 4 | 8) { 5 } else { 1 };
-    let width: i32 = word.iter().map(|(l, r)| r - l).sum::<i32>()
-        + (0..word.len() - 1).map(gap_after).sum::<i32>();
-    let mut pen = (art.width - width) / 2;
-    for (i, &(left, right)) in word.iter().enumerate() {
-        for y in top..bottom {
-            for x in left..right {
-                // The Y's arm, over the foot of the L that is copied.
-                let arm = i == 3 && x - left >= L_WIDTH - 2 && y < (top + bottom) / 2;
-                let bit = if arm { 1 } else { source.get(x, y) };
-                art.pset(pen + x - left, y, bit);
-            }
-        }
-        pen += right - left + gap_after(i);
-    }
-
-    let red = assets::remap_table(assets::TRANSRED_PAL)[0];
-    let (r, g, b) = assets::game_palette().color(red);
-    let red = menu_palette.get_color_index(r as u32, g as u32, b as u32);
-    for bit in art.bits.iter_mut().filter(|bit| **bit == 1) {
-        *bit = red;
-    }
+    let (x, y) = (art.width / 2, (art.height - font.height()) / 2);
+    font.print(
+        &mut art,
+        x,
+        y,
+        text,
+        Justify::Center,
+        BlitMode::Transparent0,
+    );
     art
 }
 
@@ -210,13 +200,15 @@ pub(crate) fn all_buttons() -> Vec<Button> {
     // top of this file.
     vec![
         Button::new(assets::STRGM_PNG, 136, MAIN_ROWS[0], ButtonId::StartGame),
-        Button::traditional(344, MAIN_ROWS[0]),
+        Button::labeled("TRADITIONAL", 344, MAIN_ROWS[0], ButtonId::Traditional),
         Button::new(assets::NETR_PNG, 136, MAIN_ROWS[1], ButtonId::NetRock),
         Button::new(assets::VHIGH_PNG, 136, MAIN_ROWS[2], ButtonId::ViewHigh),
         Button::new(assets::CRED_PNG, 136, MAIN_ROWS[3], ButtonId::Credits),
         Button::new(assets::CONFIG_PNG, 344, MAIN_ROWS[1], ButtonId::Config),
         Button::new(assets::HELP_PNG, 344, MAIN_ROWS[2], ButtonId::Help),
-        Button::new(assets::QUIT_PNG, 344, MAIN_ROWS[3], ButtonId::Quit),
+        Button::labeled("QUIT APP", 344, MAIN_ROWS[3], ButtonId::Quit),
+        Button::labeled("RESUME", 136, 370, ButtonId::Resume),
+        Button::labeled("END GAME", 344, 370, ButtonId::EndGame),
         Button::new(assets::DEMO_PNG, 295, MAIN_ROWS[4], ButtonId::Demo),
         Button::new(assets::DONE_PNG, 245, 370, ButtonId::Done),
         Button::new(
@@ -302,9 +294,6 @@ impl Menu {
                 ButtonId::Quit,
                 ButtonId::Demo,
             ],
-            // Opened mid-game, the config page grows a Quit button —
-            // the way back to the original's `STATE_REALLYENDGAME`
-            // "end this game?" confirm.
             Page::Config if self.from_game => &[
                 ButtonId::LevelDown,
                 ButtonId::LevelUp,
@@ -314,8 +303,8 @@ impl Menu {
                 ButtonId::AttractRight,
                 ButtonId::CfgKeys,
                 ButtonId::CfgSound,
-                ButtonId::Done,
-                ButtonId::Quit,
+                ButtonId::Resume,
+                ButtonId::EndGame,
             ],
             Page::Config => &[
                 ButtonId::LevelDown,
@@ -354,23 +343,12 @@ impl Menu {
         self.buttons.iter().find(|b| b.id == id).expect("button")
     }
 
-    /// Where a button sits on the CURRENT page. The 1997 coordinates
-    /// are the default; the from-game config page (which has no 1997
-    /// counterpart) rearranges its bottom row so Quit doesn't overlap
-    /// Done — side by side in the main page's two columns.
     pub(crate) fn button_pos(&self, id: ButtonId) -> (i32, i32) {
         // Two of its buttons move over for the modern rows.
         if self.page == Page::Config {
             match id {
                 ButtonId::CfgKeys => return (245, 302),
                 ButtonId::CfgSound => return (245, 335),
-                _ => {}
-            }
-        }
-        if self.from_game && self.page == Page::Config {
-            match id {
-                ButtonId::Done => return (136, 370),
-                ButtonId::Quit => return (344, 370),
                 _ => {}
             }
         }
@@ -389,24 +367,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_quit_plate_has_no_green_and_both_its_ls() {
-        let palette = assets::palette_from_indexed_png(assets::START_PNG);
-        let plate = really_quit_plate(&palette);
-        for &bit in &plate.bits {
-            let (r, g, _) = palette.color(bit);
-            assert!(bit == 0 || g <= r, "green at index {bit}");
+    fn pause_and_exit_labels_fit_both_states() {
+        for label in ["END GAME", "RESUME", "QUIT APP"] {
+            for art in Button::labeled(label, 0, 0, ButtonId::Quit).art() {
+                assert_eq!(letter_rects(art).len(), label.replace(' ', "").len());
+            }
         }
-        // Runs of columns that are not all background: every letter by
-        // itself but the last L, which the Y leans over.
-        let background = plate.get(plate.width / 2, 4);
-        let ink = |x: i32| (5..plate.height - 5).any(|y| plate.get(x, y) != background);
-        let starts = (8..plate.width - 8).filter(|&x| ink(x) && !ink(x - 1));
-        assert_eq!(starts.count(), "REALLYQUITY/N".len() - 1);
     }
 
     #[test]
     fn traditional_is_set_in_eleven_separate_letters() {
-        for art in Button::traditional(0, 0).art() {
+        for art in Button::labeled("TRADITIONAL", 0, 0, ButtonId::Traditional).art() {
             let letters = letter_rects(art);
             assert_eq!(letters.len(), "TRADITIONAL".len());
             // The same letter comes out the same wherever it stands.

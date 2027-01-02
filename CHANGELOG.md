@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- The pause menu now offers Resume and End Game. End Game asks before
+  returning to the main menu. Quit App on desktop closes AstroRock
+  after confirmation.
+
 ## 0.3.0
 
 - Configure → Graphics switches between the original Legacy pictures and

@@ -22,7 +22,7 @@ use crate::font::{Font, Justify};
 use crate::frame::{BlitMode, Frame};
 use crate::input::{Binding, Bindings};
 use crate::menu_buttons::{
-    all_buttons, really_quit_plate, Button, ButtonId, ATTRACT_TOP, CHOICE_ARROWS, CHOICE_NAMES,
+    all_buttons, confirmation, Button, ButtonId, ATTRACT_TOP, CHOICE_ARROWS, CHOICE_NAMES,
     GRAPHICS_TOP, START_LEVEL_TOP,
 };
 use crate::menu_pages::ScoreTable;
@@ -72,15 +72,15 @@ pub enum MenuAction {
     Quit,
     /// Close the menu and unfreeze the game (Esc-from-game flow).
     ResumeGame,
-    /// Abandon the running game (`STATE_REALLYENDGAME` Yes): the
-    /// GAME OVER overlay plays out, then back to the menu.
+    /// End the current game and return to the main menu.
     EndGame,
 }
 
 pub struct Menu {
     backdrop: Frame,
     pub palette: Palette,
-    reallyq: Frame,
+    quit_app: Frame,
+    end_game: Frame,
     pub(crate) font: Font,
     pub(crate) buttons: Vec<Button>,
     pub(crate) page: Page,
@@ -89,7 +89,7 @@ pub struct Menu {
     cursor: (i32, i32),
     /// `GlobalStartLevel` (persisted through the settings store).
     pub start_level: u32,
-    /// Set when Esc opened the menu mid-game: Done/Esc resumes.
+    /// Set when Esc opened the menu mid-game: Resume or Esc returns to play.
     pub from_game: bool,
     /// The bad-guy showcase monitor in the backdrop's top screen.
     pub(crate) showcase: Showcase,
@@ -132,11 +132,13 @@ pub struct Menu {
 impl Menu {
     pub fn new() -> Self {
         let palette = assets::palette_from_indexed_png(assets::START_PNG);
+        let font = Font::astro();
         Self {
             backdrop: assets::frame_from_indexed_png(assets::START_PNG),
-            reallyq: really_quit_plate(&palette),
+            quit_app: confirmation(&palette, &font, "QUIT ASTROROCK?  Y/N"),
+            end_game: confirmation(&palette, &font, "END GAME AND RETURN TO MAIN MENU?  Y/N"),
             palette,
-            font: Font::astro(),
+            font,
             buttons: all_buttons(),
             page: Page::Main,
             pressed: None,
@@ -331,7 +333,8 @@ impl Menu {
                 self.page = Page::Credits;
                 None
             }
-            ButtonId::Quit => {
+            ButtonId::Resume => Some(MenuAction::ResumeGame),
+            ButtonId::EndGame | ButtonId::Quit => {
                 self.page = Page::ReallyQuit;
                 None
             }
@@ -529,11 +532,16 @@ impl Menu {
                 }
             }
             Page::ReallyQuit => {
+                let prompt = if self.from_game {
+                    &self.end_game
+                } else {
+                    &self.quit_app
+                };
                 screen.blit(
-                    &self.reallyq,
-                    &self.reallyq.bounds(),
-                    320 - self.reallyq.width / 2,
-                    240 - self.reallyq.height / 2,
+                    prompt,
+                    &prompt.bounds(),
+                    320 - prompt.width / 2,
+                    240 - prompt.height / 2,
                     BlitMode::Transparent0,
                 );
             }
@@ -715,26 +723,42 @@ mod tests {
         assert_ne!(menu.showcase.cur, first, "subject never repeats");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn desktop_quit_confirms_app_exit() {
+        let mut menu = Menu::new();
+        let mut ev = Events::new();
+        assert!(menu.page_buttons().contains(&ButtonId::Quit));
+        assert!(!menu.page_buttons().contains(&ButtonId::EndGame));
+        let (x, y) = menu.button_pos(ButtonId::Quit);
+        menu.on_mouse_down(x + 5, y + 5);
+        assert_eq!(menu.on_mouse_up(x + 5, y + 5, &mut ev), None);
+        assert_eq!(menu.page, Page::ReallyQuit);
+        assert_eq!(
+            menu.quit_key(&agg_gui::event::Key::Char('y'), &mut ev),
+            Some(MenuAction::Quit)
+        );
+    }
+
     #[test]
     fn from_game_quit_confirm_ends_the_game() {
         let mut menu = Menu::new();
         let mut ev = Events::new();
         menu.show_options_from_game();
-        // The from-game config page grows a Quit button, rearranged
-        // beside Done so the two 162-wide arts can't overlap.
-        assert!(menu.page_buttons().contains(&ButtonId::Quit));
-        let done = menu.button_pos(ButtonId::Done);
-        let quit = menu.button_pos(ButtonId::Quit);
-        assert!(
-            done.0 + 162 <= quit.0 || quit.0 + 162 <= done.0 || (done.1 - quit.1).abs() >= 25,
-            "Done {done:?} and Quit {quit:?} overlap"
+        assert!(!menu.page_buttons().contains(&ButtonId::Quit));
+        let resume = menu.button_pos(ButtonId::Resume);
+        let quit = menu.button_pos(ButtonId::EndGame);
+        assert!(resume.0 + 162 <= quit.0);
+        menu.on_mouse_down(resume.0 + 5, resume.1 + 5);
+        assert_eq!(
+            menu.on_mouse_up(resume.0 + 5, resume.1 + 5, &mut ev),
+            Some(MenuAction::ResumeGame)
         );
-
         menu.on_mouse_down(quit.0 + 5, quit.1 + 5);
         assert_eq!(menu.on_mouse_up(quit.0 + 5, quit.1 + 5, &mut ev), None);
         assert_eq!(menu.page, Page::ReallyQuit);
 
-        // No resumes play; Yes abandons the game to GAME OVER.
+        // No resumes play; Yes ends the current game.
         menu.on_mouse_down(350, 315); // QuitNo at (344, 310)
         assert_eq!(
             menu.on_mouse_up(350, 315, &mut ev),
